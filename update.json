@@ -1,6 +1,6 @@
 {
   "version": "v0.01",
-  "notes": "首个版本：界面/一键处理/APK管理/build.prop/本地接口/热更新",
+  "notes": "首个版本：界面 / 一键处理 / APK 管理 / build.prop / 本地接口 / 热更新",
   "files": [
     {
       "path": "fwkit.exe",
