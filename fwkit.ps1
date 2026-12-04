@@ -165,7 +165,9 @@ function Invoke-Unpack {
     Head "解包 $([System.IO.Path]::GetFileName($Image))（识别为 $fmt）"
     if ($fmt -eq 'unknown') { Show-Signature $Image }
     # 先查原包有没有被塞 PCDN（能列目录就直接看条目，不用等解包完）
-    Invoke-Check -Target $Image
+    # 晶晨分段包本身要先拆开才能查，重复拆一遍太慢，改成解包后直接按分区查
+    if ($fmt -eq 'amlogic') { Say '  晶晨分段包：解包完直接按分区查 PCDN' DarkGray }
+    else { Invoke-Check -Target $Image }
 
     switch ($fmt) {
         'sparse' {

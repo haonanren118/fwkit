@@ -1,26 +1,26 @@
 {
     "version":  "v0.0.1",
-    "notes":  "修：旧版晶晨烧录包识别与解包；检查原包改为按分区条目名判定，不再误报；1 GB 镜像检查约 15 秒",
+    "notes":  "修：旧版晶晨烧录包识别与解包；检查原包按分区条目名判定，不再误报；1.3 GB 镜像解包+检查约 14 秒",
     "files":  [
                   {
                       "path":  "fwkit.exe",
                       "url":  "fwkit.exe",
-                      "sha256":  "ac212bf3e1492cc2799c4bbd0cb518e20a118eec6fce6a24b1345352b04d39c9"
+                      "sha256":  "083082e1d4162189d2cf36cd1f81e1f8f2d3e96c204dca1132408d0888728fd4"
                   },
                   {
                       "path":  "fwkit-cli.exe",
                       "url":  "fwkit-cli.exe",
-                      "sha256":  "cfeaba1936b7f5d6da981186732efbfd2d677695d7463c41b8ce0419f19fe1a4"
+                      "sha256":  "e9f74faa64e4e40625e7701eaf1a25c4344dbcd57c60fd30dce00a7913275ecc"
                   },
                   {
                       "path":  "fwkitd.exe",
                       "url":  "fwkitd.exe",
-                      "sha256":  "eb3659a6e6531a6d989f3a56f809b494ad8be82315c47d3832d63316bae5e814"
+                      "sha256":  "5b0a5911451c5f40b22939818cb0caef9750ac0bb8bfcaf52fdf9bc2d8a85bcd"
                   },
                   {
                       "path":  "fwkit.ps1",
                       "url":  "fwkit.ps1",
-                      "sha256":  "59fc5d4538d416f7360f10716ff23e1ba00334946f77c2d1a84e076f36617036"
+                      "sha256":  "36cd6c760ec5a4b55b5c921f907047eb0e1bdaee6dd13b91bd20579cee143d6c"
                   },
                   {
                       "path":  "updater.ps1",
