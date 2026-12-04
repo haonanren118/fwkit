@@ -1,6 +1,6 @@
 {
     "version":  "v0.0.1",
-    "notes":  "新增本地接口入口：更多选项→本地接口（开启/端口/令牌/自动开启/复制接入说明），接口带 check purge clean",
+    "notes":  "智能体可改包：/fs/import /fs/patch /fs/move /fs/mkdir；新增 /onekey /prop/tweak /config /desktop /rules /backup /sign，界面功能全部可用接口完成",
     "files":  [
                   {
                       "path":  "fwkit.exe",
