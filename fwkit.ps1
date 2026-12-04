@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
   fwkit.ps1 —— 安卓电视盒子固件处理工具
 
@@ -107,11 +107,17 @@ function Invoke-Tool {
     $exe = Get-Tool $Name
     if (-not $exe) { throw "工具缺失：$Name（检查 -BinDir）" }
     $old = Get-Location
+    $oldEap = $ErrorActionPreference
     try {
+        # 外部工具的 stderr 不能当异常（5.1 下会把 banner 当 NativeCommandError 抛出）
+        $ErrorActionPreference = 'Continue'
         if ($WorkDir) { Set-Location -LiteralPath $WorkDir }
         $out = & $exe @ArgList 2>&1
         $code = $LASTEXITCODE
-    } finally { Set-Location -LiteralPath $old }
+    } finally {
+        $ErrorActionPreference = $oldEap
+        Set-Location -LiteralPath $old
+    }
     return [pscustomobject]@{ ExitCode = $code; Output = ($out | Out-String) }
 }
 

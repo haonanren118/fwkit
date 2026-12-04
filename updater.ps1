@@ -1,4 +1,4 @@
-# updater.ps1 —— fwkit 热更新替换脚本（由程序自动调用，不用手点）
+﻿# updater.ps1 —— fwkit 热更新替换脚本（由程序自动调用，不用手点）
 # 作用：等 fwkit / fwkitd 退出 → 备份旧文件到 _backup_update → 覆盖新文件 → 重启程序
 param(
     [Parameter(Mandatory = $true)][string]$Stage,

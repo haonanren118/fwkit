@@ -1,6 +1,6 @@
 {
   "version": "v0.0.1",
-  "notes": "版本号统一为 v0.0.1；新增 修改固件 / 编辑配置 / testkey 整包签名",
+  "notes": "修正脚本编码：fwkit.ps1 加 UTF-8 BOM，兼容 Windows PowerShell 5.1；外部工具 stderr 不再当异常",
   "files": [
     {
       "path": "fwkit.exe",
@@ -10,7 +10,7 @@
     {
       "path": "fwkit-cli.exe",
       "url": "fwkit-cli.exe",
-      "sha256": "4f3bb30625d964f46f587da4c88d64c5b2fb09db98f04e758b20039b681b07ba"
+      "sha256": "d9201c6529290d2a45199aaa62a4f774f34b57aa1fb5a1bc907b1ea4ff324de3"
     },
     {
       "path": "fwkitd.exe",
@@ -20,12 +20,12 @@
     {
       "path": "fwkit.ps1",
       "url": "fwkit.ps1",
-      "sha256": "c1ea82e223497204d8db556c15e41ed50734c24df7440c2cdedad175c93cbea0"
+      "sha256": "a2ecd436920441191f822843c75ee2e9e1cc4c177eaf075ebe56047d197e1dfc"
     },
     {
       "path": "updater.ps1",
       "url": "updater.ps1",
-      "sha256": "6b4d7cc87940b7a2f2b242ecccd0c47e7a1f6367d7714d6121aaea6ff7ab0bd4"
+      "sha256": "e54ec6890c3d045488f303b36cce040405fd3f31471e449243bbbf0be40fad95"
     },
     {
       "path": "version.txt",
