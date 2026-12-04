@@ -1,11 +1,11 @@
 {
     "version":  "v0.0.1",
-    "notes":  "修晶晨回包：未指定芯片时按目录特征推断（恢复 image.cfg+PARTITION 自动识别）；接口改包与全流程接口",
+    "notes":  "接口启动失败自愈：端口被占用时自动顺延 8766/8767…并写回配置",
     "files":  [
                   {
                       "path":  "fwkit.exe",
                       "url":  "fwkit.exe",
-                      "sha256":  "aef7fec18dca9eb199d7900d66632aa71c1483c2cdb2de2f594d8f764701f5b4"
+                      "sha256":  "a4fec9f27227feb0b99e710d53c4a59a1065446d9f4a71f5e5487bd19536ab0c"
                   },
                   {
                       "path":  "fwkit-cli.exe",
@@ -40,7 +40,7 @@
                   {
                       "path":  "README.md",
                       "url":  "README.md",
-                      "sha256":  "480617c4cb8d8272dd7fc3f356973a9247e04b90b99f8f23bea77e7228e7ef51"
+                      "sha256":  "0b0b9159a82a57927dd7d63d9bed476727799fe2082c25c886b5874ef630224c"
                   },
                   {
                       "path":  "docs/API.md",
