@@ -1,11 +1,11 @@
 {
   "version": "v0.01",
-  "notes": "首个版本：界面 / 一键处理 / APK 管理 / build.prop / 本地接口 / 热更新",
+  "notes": "新增：选择桌面APP（读 dev\\desktop、装进 system/app、自动清理其他桌面）",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "42c3bebe67596b06587c0a381e4a6139aa7be39a79062b0793f048d6ccebf642"
+      "sha256": "0ef8b9c2d80c833de429ece505ce91b16af0760a21973ba6ef5af866f0429e5f"
     },
     {
       "path": "fwkit-cli.exe",
