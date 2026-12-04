@@ -1,0 +1,59 @@
+# fwkit 文件规则（清理 + 追加）
+# 用记事本编辑，保存后点程序里的「执行处理」生效；建议先点「规则预览」确认一遍。
+#
+# [清理] 区块：每行一个要删除的文件或目录。
+#   1. 只写名称（如 hulk）：在所有目录里查找同名文件/目录。
+#   2. 以 / 开头或不写分区（如 /app/Foo、bin/bar）：按路径结尾匹配，system、vendor 等分区都适配。
+#   3. 写了 system/ 或 vendor/ 前缀（如 system/app/Foo）：只在该分区内匹配。
+#   4. 支持通配符 * ? [...]，* 只在单层目录内生效；删除前自动备份到 _backup 目录。
+#   5. 固件里没有的条目会自动跳过，不会报错。
+#
+# [追加] 区块：每行「来源=固件内相对路径」（= 或 => 均可），把本机文件/目录覆盖进固件。
+#   1. 来源可以写绝对路径，也可以相对程序目录或 rules 目录写（如 .\syncfiles\ARMv8）。
+#   2. 复制目录时按 MD5 只复制有变化的文件。
+#   3. file_contexts / fs_config 权限自动补写。
+#   4. 来源在硬盘上不存在的那条会被跳过。
+
+[清理]
+# 清理厂商预装 / 推广 apk 目录
+/app/SkyTmsA9_release
+/app/SoftDetector_V5.1.0_20210721_35101_x025_encrypt
+/app/SkyFactoryHost_A9_signed
+/app/AtvWidget
+/priv-app/Recents_9
+/priv-app/SetupWraithPrebuilt
+
+# 清理桌面程序
+/priv-app/TVLauncher
+
+# 清理调试应用（任意分区的 app 目录下匹配）
+/app/Terminal
+/app/KeyTest
+/app/CpuFloat
+
+# pcdn / 跑量相关（偷偷占用宽带的那些）
+etc/antuid.txt
+bin/android_up
+bin/qr_code
+bin/set-mac.sh
+etc/init/setmac.rc
+bin/airship-agent
+bin/ppboxhttp
+bin/ppboxwatcher
+bin/ppboxwatcher_daemon
+bin/ppio-sn-release_v1.0.1.apk
+bin/hugep-all.zip
+etc/init/as-watch.rc
+etc/pai-integration
+
+
+[追加]
+# 单文件示例
+#.\syncfiles\adbd=/system/bin/adbd
+
+# 目录示例：把要追加的文件放进程序目录的 syncfiles\ 下，再去掉行首的 #
+#.\syncfiles\preinstall=/system/usr/preinstall
+
+# 整目录覆盖 system：64 位芯片用 ARMv8 那条，32 位芯片用 ARMv7 那条
+#.\syncfiles\ARMv8=/system
+#.\syncfiles\ARMv7=/system

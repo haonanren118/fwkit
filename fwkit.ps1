@@ -1,0 +1,622 @@
+#Requires -Version 5.1
+<#
+  fwkit.ps1 —— 安卓电视盒子固件处理工具
+
+  功能：
+    文件规则.txt 的 [清理] / [追加]   ->  -Action rules
+    服务规则.txt 的 [清理] / [添加]   ->  -Action rules
+    镜像自动解包                      ->  -Action unpack
+    重新打包                          ->  -Action pack
+    只识别固件                        ->  -Action info
+
+  设计原则：
+    1. 默认只预览，不动文件；要真正执行必须加 -Apply。
+    2. 删除前一律备份到 <Root>\_backup\<时间戳>\ 下，可回滚。
+    3. 追加文件按 MD5 只复制有变化的文件，并自动补 file_contexts / fs_config。
+    4. 全部使用公开的打包工具，工具链就在程序目录的 bin\ 下，不需要联网或授权。
+
+  示例：
+    pwsh -File fwkit.ps1 info   -Image D:\box\MstarUpgrade.bin
+    pwsh -File fwkit.ps1 unpack -Image D:\box\MstarUpgrade.bin -Out D:\box\unpack
+    pwsh -File fwkit.ps1 rules  -Root D:\box\unpack            # 预览
+    pwsh -File fwkit.ps1 rules  -Root D:\box\unpack -Apply     # 执行（自动备份）
+    pwsh -File fwkit.ps1 pack   -Root D:\box\unpack -Out D:\box\new.img -Chip rk
+#>
+
+[CmdletBinding()]
+param(
+    [Parameter(Position = 0)]
+    [ValidateSet('info', 'unpack', 'pack', 'rules')]
+    [string]$Action = 'info',
+
+    # 固件镜像（info / unpack / pack 用）
+    [string]$Image,
+
+    # 已解包的固件目录（rules / pack 用）
+    [string]$Root,
+
+    # 输出目录或输出镜像
+    [string]$Out,
+
+    # 芯片类型：rk（瑞芯微）/ aw（全志）/ aml（晶晨）/ mstar（晨星）/ raw（纯分区镜像）
+    [string]$Chip,
+
+    # 工具链目录，默认用程序目录下的 bin\
+    [string]$BinDir = '',
+
+    # 规则文件所在目录（含 文件规则.txt / 服务规则.txt），默认本脚本下的 rules
+    [string]$RulesDir,
+
+    # 打包 ext4 时指定的分区大小（字节），不给则取 -Image 原镜像大小
+    [long]$SizeBytes = 0,
+
+    # 仅 rules：真正执行（不加则只预览）
+    [switch]$Apply,
+
+    # 仅 rules：不备份（默认备份）
+    [switch]$NoBackup,
+
+    # 仅 rules：跳过某一步（一键处理按勾选组合用）
+    [switch]$SkipClean,
+    [switch]$SkipAppend,
+    [switch]$SkipService
+)
+
+$ErrorActionPreference = 'Stop'
+$script:Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$script:Count = @{ Deleted = 0; Copied = 0; Skipped = 0; RcRemoved = 0; RcAdded = 0; Failed = 0; WouldDelete = 0; WouldAppend = 0; WouldRcAdd = 0 }
+
+# 打包成 exe 后 $PSScriptRoot 为空，退回用 exe 所在目录
+$script:AppDir = if ($PSScriptRoot) { $PSScriptRoot } else {
+    try { Split-Path -Parent ([System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName) }
+    catch { (Get-Location).ProviderPath }
+}
+# 工具链默认取程序目录下的 bin\
+if (-not $BinDir) { $BinDir = Join-Path $script:AppDir 'bin' }
+
+if (-not $RulesDir) { $RulesDir = Join-Path $script:AppDir 'rules' }
+
+# ────────────────────────────── 输出helper ──────────────────────────────
+# GUI 调用时置 FWKIT_PLAIN=1：输出走 UTF-8 stdout，不带 ANSI，方便界面捕获
+$script:Plain = ($env:FWKIT_PLAIN -eq '1')
+if ($script:Plain) {
+    $script:Writer = New-Object System.IO.StreamWriter([Console]::OpenStandardOutput(), (New-Object System.Text.UTF8Encoding($false)))
+    $script:Writer.AutoFlush = $true
+}
+function Emit { param([string]$m) if ($script:Plain) { $script:Writer.WriteLine($m) } else { Write-Host $m } }
+function Say  { param([string]$m, [string]$c = 'Gray') if ($script:Plain) { Emit $m } else { Write-Host $m -ForegroundColor $c } }
+function Head { param([string]$m) $t = "── $m " + ('─' * [Math]::Max(0, 60 - $m.Length)); if ($script:Plain) { Emit ''; Emit $t } else { Write-Host ""; Write-Host "── $m " -ForegroundColor Cyan -NoNewline; Write-Host ('─' * [Math]::Max(0, 60 - $m.Length)) -ForegroundColor DarkGray } }
+function Warn { param([string]$m) if ($script:Plain) { Emit "[警告] $m" } else { Write-Host "[警告] $m" -ForegroundColor Yellow } }
+function Bad  { param([string]$m) if ($script:Plain) { Emit "[失败] $m" } else { Write-Host "[失败] $m" -ForegroundColor Red } }
+
+function Get-Tool {
+    param([string]$Name)
+    $dirs = @($BinDir, (Join-Path $BinDir 'erofs'), (Join-Path $BinDir 'makesuper'), (Join-Path $BinDir 'resize2fs'))
+    foreach ($d in $dirs) {
+        $p = Join-Path $d $Name
+        if (Test-Path -LiteralPath $p) { return $p }
+    }
+    return $null
+}
+
+function Invoke-Tool {
+    param([string]$Name, [string[]]$ArgList, [string]$WorkDir)
+    $exe = Get-Tool $Name
+    if (-not $exe) { throw "工具缺失：$Name（检查 -BinDir）" }
+    $old = Get-Location
+    try {
+        if ($WorkDir) { Set-Location -LiteralPath $WorkDir }
+        $out = & $exe @ArgList 2>&1
+        $code = $LASTEXITCODE
+    } finally { Set-Location -LiteralPath $old }
+    return [pscustomobject]@{ ExitCode = $code; Output = ($out | Out-String) }
+}
+
+# ────────────────────────────── 格式识别 ──────────────────────────────
+function Get-ImageFormat {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { throw "文件不存在：$Path" }
+    $fs = [System.IO.File]::OpenRead($Path)
+    try {
+        $buf = New-Object byte[] 8192
+        $n = $fs.Read($buf, 0, $buf.Length)
+    } finally { $fs.Dispose() }
+
+    $ascii = [System.Text.Encoding]::ASCII.GetString($buf, 0, $n)
+    function B([int]$i) { if ($i -lt $n) { return $buf[$i] } else { return -1 } }
+
+    if ($ascii.StartsWith('RKFW')) { return 'rkfw' }
+    if ($ascii.StartsWith('IMAGEWTY')) { return 'allwinner' }
+    if ($ascii.StartsWith('AML')) { return 'amlogic' }
+    if ($ascii.StartsWith('MStar') -or $ascii.StartsWith('MBOOT')) { return 'mstar' }
+    if (((B 0) -eq 0x3A -and (B 1) -eq 0xFF -and (B 2) -eq 0x26 -and (B 3) -eq 0xED) -or
+        ((B 0) -eq 0xED -and (B 1) -eq 0x26 -and (B 2) -eq 0xFF -and (B 3) -eq 0x3A)) { return 'sparse' }
+    if ((B 1080) -eq 0x53 -and (B 1081) -eq 0xEF) { return 'ext4' }
+    if ((B 1024) -eq 0xE2 -and (B 1025) -eq 0xE1 -and (B 1026) -eq 0xF5 -and (B 1027) -eq 0xE0) { return 'erofs' }
+    if ($ascii -match 'lpmake|lp_metadata') { return 'super' }
+    if ((B 0) -eq 0x1F -and (B 1) -eq 0x8B) { return 'gzip' }
+    if ((B 0) -eq 0x04 -and (B 1) -eq 0x22 -and (B 2) -eq 0x4D -and (B 3) -eq 0x18) { return 'lz4' }
+    if ((B 0) -eq 0x37 -and (B 1) -eq 0x7A -and (B 2) -eq 0xBC -and (B 3) -eq 0xAF) { return '7z' }
+    if ((B 0) -eq 0x50 -and (B 1) -eq 0x4B -and (B 2) -eq 0x03 -and (B 3) -eq 0x04) { return 'zip' }
+    if ($ascii.Substring([Math]::Min(257, $ascii.Length)) -match '^ustar') { return 'tar' }
+    return 'unknown'
+}
+
+# ────────────────────────────── 解包 ──────────────────────────────
+function Invoke-Unpack {
+    if (-not $Image) { throw '缺少 -Image' }
+    if (-not $Out) { $Out = [System.IO.Path]::Combine([System.IO.Path]::GetDirectoryName($Image), [System.IO.Path]::GetFileNameWithoutExtension($Image)) }
+    New-Item -ItemType Directory -Path $Out -Force | Out-Null
+
+    $fmt = Get-ImageFormat $Image
+    Head "解包 $([System.IO.Path]::GetFileName($Image))（识别为 $fmt）"
+
+    switch ($fmt) {
+        'sparse' {
+            $raw = Join-Path $Out '_raw.img'
+            Say "simg2img 转 raw..." ; $r = Invoke-Tool 'simg2img.exe' @($Image, $raw)
+            if ($r.ExitCode -ne 0) { throw "simg2img 失败`n$($r.Output)" }
+            $fsDir = Join-Path $Out 'root'
+            New-Item -ItemType Directory -Path $fsDir -Force | Out-Null
+            Step-Extract 'fs' $raw $fsDir
+        }
+        'ext4' { Step-Extract 'fs' $Image $Out }
+        'erofs' {
+            $r = Invoke-Tool 'extract.erofs.exe' @("--extract=$Out", $Image)
+            Say $r.Output
+        }
+        'super' {
+            $r = Invoke-Tool 'lpunpack.exe' @($Image, $Out)
+            Say $r.Output
+            Say "提示：super 里的每个分区已解出为独立 .img，可再对单个分区执行 unpack。" DarkGray
+        }
+        'rkfw' {
+            $tmp = Join-Path $Out '_rkfw'
+            New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+            $r = Invoke-Tool 'RKImageMaker.exe' @('-RKFW', $Image, $tmp)
+            Say $r.Output
+            $inner = Get-ChildItem -LiteralPath $tmp -Filter '*.img' -File | Select-Object -First 1
+            if (-not $inner) { throw 'RKImageMaker 未产出内部 update.img' }
+            $r2 = Invoke-Tool 'AFPTool.exe' @('-unpack', $inner.FullName, $Out)
+            Say $r2.Output
+        }
+        'allwinner' {
+            $r = Invoke-Tool 'imgRePacker.exe' @($Image)
+            Say $r.Output
+            Say "全志固件已解到镜像同目录下的同名文件夹。" DarkGray
+        }
+        'amlogic' {
+            $r = Invoke-Tool 'AmlImagePack.exe' @('-d', $Image, $Out)
+            Say $r.Output
+        }
+        'mstar' {
+            Warn '晨星镜像需要 MStarBinTool-GUI（包里 MStarBinTool-GUI 目录），本脚本只做转交说明。'
+            Say ('  ' + (Get-Tool 'sunpack.exe')) 
+        }
+        default {
+            $seven = Get-Tool '7z.exe'
+            if ($seven) {
+                $r = Invoke-Tool '7z.exe' @('x', '-y', "-o$Out", $Image)
+                Say $r.Output
+            } else { throw "无法识别的格式，且找不到 7z.exe" }
+        }
+    }
+    Say "`n完成：$Out" Green
+}
+
+function Step-Extract {
+    param([string]$tag, [string]$Src, [string]$Dest)
+    # 优先 7z（对 ext4 最稳），失败再退回 ImgExtractor_
+    $r = Invoke-Tool '7z.exe' @('x', '-y', "-o$Dest", $Src)
+    $got = @(Get-ChildItem -LiteralPath $Dest -Force -ErrorAction SilentlyContinue)
+    if ($r.ExitCode -eq 0 -and $got.Count -gt 0) {
+        Say "7z 解出 $($got.Count) 个顶层条目"
+        return
+    }
+    Warn '7z 没能解开，改用 ImgExtractor_（解到镜像同目录的 <名称>_ 文件夹）'
+    $r2 = Invoke-Tool 'ImgExtractor_.exe' @($Src)
+    Say $r2.Output
+    $made = Join-Path (Split-Path -Parent $Src) (([System.IO.Path]::GetFileNameWithoutExtension($Src)) + '_')
+    if (Test-Path -LiteralPath $made) { Say "解包结果：$made" Yellow }
+}
+
+# ────────────────────────────── 打包 ──────────────────────────────
+function Invoke-Pack {
+    if (-not $Root) { throw '缺少 -Root（已解包目录）' }
+    if (-not (Test-Path -LiteralPath $Root)) { throw "目录不存在：$Root" }
+    if (-not $Out) { throw '缺少 -Out' }
+
+    if (-not $Chip) {
+        # 按目录里的特征自动判断
+        if (Test-Path -LiteralPath (Join-Path $Root 'package-file')) { $Chip = 'rk' }
+        elseif (Test-Path -LiteralPath (Join-Path $Root 'image.cfg')) { $Chip = 'aw' }
+        elseif (Test-Path -LiteralPath (Join-Path $Root 'aml_sdc_burn.ini')) { $Chip = 'aml' }
+        else { $Chip = 'raw' }
+        Say "未指定 -Chip，按目录特征推断为：$Chip" DarkGray
+    }
+
+    Head "打包（$Chip）"
+    switch ($Chip) {
+        'rk' {
+            $r = Invoke-Tool 'AFPTool.exe' @('-pack', $Root, $Out)
+            Say $r.Output
+            Say '若目标是可烧写的 update.img，还需要用 RKImageMaker -RKFW 再包一层（需 boot.bin）。' DarkGray
+        }
+        'aw' {
+            $r = Invoke-Tool 'imgRePacker.exe' @($Root, $Out)
+            Say $r.Output
+        }
+        'aml' {
+            $ini = Get-ChildItem -LiteralPath $Root -Filter '*.ini' -File | Select-Object -First 1
+            if (-not $ini) { throw '晶晨打包需要 aml_sdc_burn.ini、aml_sdc_burn.UBOOT 等文件，目录里没找到' }
+            $r = Invoke-Tool 'AmlImagePack.exe' @('-r', $ini.Name, '.', $Out)
+            Say $r.Output
+        }
+        default {
+            # 纯分区镜像：ext4 / erofs
+            $len = $SizeBytes
+            if (-not $len -and $Image -and (Test-Path -LiteralPath $Image)) { $len = (Get-Item -LiteralPath $Image).Length }
+            $fc = Get-ChildItem -LiteralPath $Root -Filter 'file_contexts' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            $fs = Get-ChildItem -LiteralPath $Root -Filter 'fs_config' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $len) { throw '打包 ext4 需要 -SizeBytes（或用 -Image 指定原镜像以取原大小）' }
+            $mkArgs = @('-l', "$len", '-b', '4096')
+            if ($fc) { $mkArgs += @('-S', $fc.FullName) }
+            if ($fs) { $mkArgs += @('-C', $fs.FullName) }
+            $mkArgs += @('-a', '/system', $Out, $Root)
+            $r = Invoke-Tool 'make_ext4fs.exe' $mkArgs
+            Say $r.Output
+        }
+    }
+    if (Test-Path -LiteralPath $Out) { Say "生成：$Out（$([math]::Round((Get-Item -LiteralPath $Out).Length/1MB,1)) MB）" Green }
+    else { Bad '未生成输出文件，检查上面的工具输出' }
+}
+
+# ────────────────────────────── 规则引擎 ──────────────────────────────
+function Read-RuleFile {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return @{} }
+    $sec = @{}
+    $cur = ''
+    foreach ($line in (Get-Content -LiteralPath $Path -Encoding UTF8)) {
+        $raw = $line.TrimEnd()
+        $t = $raw.Trim()
+        if ($t -match '^\[(.+?)\]$') { $cur = $Matches[1].Trim(); if (-not $sec.ContainsKey($cur)) { $sec[$cur] = @() }; continue }
+        if (-not $t -or $t.StartsWith('#')) { continue }
+        if (-not $cur) { continue }
+        $sec[$cur] += $raw     # 保留原始缩进：服务规则 [添加] 的选项行必须缩进 4 空格
+    }
+    return $sec
+}
+
+function ConvertTo-WildcardRegex {
+    param([string]$Pattern)
+    $sb = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $Pattern.Length; $i++) {
+        $c = $Pattern[$i]
+        if ($c -eq '*') { [void]$sb.Append('[^\\]*') }
+        elseif ($c -eq '?') { [void]$sb.Append('[^\\]') }
+        elseif ($c -eq '[') {
+            $j = $Pattern.IndexOf(']', $i + 1)
+            if ($j -gt $i) { [void]$sb.Append($Pattern.Substring($i, $j - $i + 1)); $i = $j }
+            else { [void]$sb.Append('\[') }
+        }
+        else { [void]$sb.Append([regex]::Escape([string]$c)) }
+    }
+    return $sb.ToString()
+}
+
+function Resolve-CleanTargets {
+    param([string]$RootPath, [string[]]$Patterns)
+    $all = @(Get-ChildItem -LiteralPath $RootPath -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -notmatch '\\_backup(\\|$)' })
+    $hit = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    $miss = @()
+
+    foreach ($raw in $Patterns) {
+        $p = $raw.Replace('/', '\').Trim().TrimStart('\').TrimEnd('\')
+        if (-not $p) { continue }
+        $hasSep = $p.Contains('\')
+        $rx = ConvertTo-WildcardRegex $p
+        $found = 0
+        foreach ($it in $all) {
+            if ($seen.ContainsKey($it.FullName)) { continue }
+            $rel = $it.FullName.Substring($RootPath.Length).TrimStart('\')
+            $ok = if ($hasSep) { $rel -match ('^(.*\\)?' + $rx + '$') } else { $it.Name -match ('^' + $rx + '$') }
+            if ($ok) { $hit.Add([pscustomobject]@{ Item = $it; Rel = $rel; Pattern = $raw }); $seen[$it.FullName] = $true; $found++ }
+        }
+        if ($found -eq 0) { $miss += $raw.Trim() }
+    }
+    if ($miss.Count) { Say ("  · 本固件里没有、已跳过 {0} 条：{1}" -f $miss.Count, (($miss | Select-Object -First 8) -join '，')) DarkGray }
+    return $hit
+}
+
+function Invoke-FileRules {
+    param([string]$RootPath, [hashtable]$Rules, [string]$BackupRoot, [switch]$NoClean, [switch]$NoAppend)
+
+    $clean = @($Rules['清理'])
+    $append = @($Rules['追加'])
+
+    # ---- 清理 ----
+    if ($clean.Count -and -not $NoClean) {
+        Head "文件规则 · 清理（$($clean.Count) 条规则）"
+        $targets = Resolve-CleanTargets -RootPath $RootPath -Patterns $clean
+        # 先深后浅，父目录被删后跳过子项
+        $targets = $targets | Sort-Object { $_.Rel.Length } -Descending
+        $removedDirs = [System.Collections.Generic.List[string]]::new()
+        foreach ($t in $targets) {
+            $skip = $false
+            foreach ($d in $removedDirs) { if ($t.Rel.StartsWith($d + '\')) { $skip = $true; break } }
+            if ($skip) { continue }
+            Say ("  - " + $t.Rel) DarkYellow
+            if (-not $Apply) { $script:Count.WouldDelete++; continue }
+            try {
+                if (-not $NoBackup) {
+                    $dst = Join-Path $BackupRoot $t.Rel
+                    New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+                    if ($t.Item.PSIsContainer) { Copy-Item -LiteralPath $t.Item.FullName -Destination $dst -Recurse -Force }
+                    else { Copy-Item -LiteralPath $t.Item.FullName -Destination $dst -Force }
+                }
+                Remove-Item -LiteralPath $t.Item.FullName -Recurse -Force
+                $script:Count.Deleted++
+                if ($t.Item.PSIsContainer) { $removedDirs.Add($t.Rel) }
+            } catch { Bad "$($t.Rel)：$($_.Exception.Message)"; $script:Count.Failed++ }
+        }
+    }
+
+    # ---- 追加 ----
+    if ($append.Count -and -not $NoAppend) {
+        Head "文件规则 · 追加（$($append.Count) 条规则）"
+        $touched = [System.Collections.Generic.List[object]]::new()
+        foreach ($line in $append) {
+            $i = $line.IndexOf('=>'); $spl = 2
+            if ($i -lt 0) { $i = $line.IndexOf('='); $spl = 1 }
+            if ($i -le 0) { Warn "格式不对，跳过：$line"; continue }
+            $src = $line.Substring(0, $i).Trim()
+            $dstRel = $line.Substring($i + $spl).Trim().Replace('/', '\').TrimStart('\')
+            if (-not [System.IO.Path]::IsPathRooted($src)) {
+                # 相对路径依次尝试：规则目录 -> 程序目录
+                $cands = @(
+                    (Join-Path $RulesDir $src),
+                    (Join-Path $script:AppDir $src)
+                )
+                $src = $cands | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+                if (-not $src) { $src = $cands[0] }
+            }
+            if (-not (Test-Path -LiteralPath $src)) { Say "  · 来源不存在，跳过：$src" DarkGray; continue }
+            $dst = Join-Path $RootPath $dstRel
+            $part = ($dstRel -split '\\')[0]
+            Say "  + $dstRel  <=  $src" DarkYellow
+
+            if (-not $Apply) { $script:Count.WouldAppend++; continue }
+            try {
+                if ((Get-Item -LiteralPath $src).PSIsContainer) {
+                    $files = @(Get-ChildItem -LiteralPath $src -Recurse -File -Force)
+                    foreach ($f in $files) {
+                        $sub = $f.FullName.Substring($src.Length).TrimStart('\')
+                        $target = Join-Path $dst $sub
+                        $same = $false
+                        if (Test-Path -LiteralPath $target) {
+                            $same = (Get-FileHash -LiteralPath $f.FullName -Algorithm MD5).Hash -eq (Get-FileHash -LiteralPath $target -Algorithm MD5).Hash
+                        }
+                        $targetRel = ($target.Substring($RootPath.Length).TrimStart('\'))
+                        $isExec = [bool]($f.Extension -in @('.sh', '.bin') -or $targetRel -match '\\bin\\')
+                        $touched.Add([pscustomobject]@{ Part = $part; Rel = $targetRel; IsDir = $false; Exec = $isExec })
+                        if ($same) { $script:Count.Skipped++; continue }
+                        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                        Copy-Item -LiteralPath $f.FullName -Destination $target -Force
+                        $script:Count.Copied++
+                    }
+                } else {
+                    $target = if (Test-Path -LiteralPath $dst -PathType Container) { Join-Path $dst (Split-Path -Leaf $src) } else { $dst }
+                    $targetRel = $target.Substring($RootPath.Length).TrimStart('\')
+                    $touched.Add([pscustomobject]@{ Part = $part; Rel = $targetRel; IsDir = $false; Exec = [bool](($target -match '\\bin\\') -or ($target -match '\.sh$')) })
+                    $same = $false
+                    if (Test-Path -LiteralPath $target) {
+                        $same = (Get-FileHash -LiteralPath $src -Algorithm MD5).Hash -eq (Get-FileHash -LiteralPath $target -Algorithm MD5).Hash
+                    }
+                    if ($same) { $script:Count.Skipped++ }
+                    else {
+                        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                        Copy-Item -LiteralPath $src -Destination $target -Force
+                        $script:Count.Copied++
+                    }
+                }
+            } catch { Bad "$dstRel：$($_.Exception.Message)"; $script:Count.Failed++ }
+        }
+        if ($Apply -and $touched.Count) { Update-FsMeta -RootPath $RootPath -Items $touched }
+    }
+}
+
+function Update-FsMeta {
+    param([string]$RootPath, $Items)
+    $fc = Get-ChildItem -LiteralPath $RootPath -Recurse -Force -Filter 'file_contexts' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    $fcBin = Get-ChildItem -LiteralPath $RootPath -Recurse -Force -Filter 'file_contexts.bin' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    $fsc = Get-ChildItem -LiteralPath $RootPath -Recurse -Force -Filter 'fs_config' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+
+    if (-not $fc -and $fcBin) { Warn '只有 file_contexts.bin（二进制），脚本不改它；如需 SELinux 标签生效请改用文本版 file_contexts。' }
+
+    # 收集所有要补的条目，含父目录
+    $paths = [System.Collections.Generic.List[object]]::new()
+    $seen = @{}
+    foreach ($it in $Items) {
+        $rel = $it.Rel.Replace('/', '\')
+        $segs = $rel -split '\\'
+        $acc = ''
+        for ($k = 0; $k -lt $segs.Count; $k++) {
+            $acc = if ($acc) { $acc + '\' + $segs[$k] } else { $segs[$k] }
+            if ($k -eq 0) { continue }   # 分区根目录（system/vendor…）本身不写元数据
+            $isLast = ($k -eq $segs.Count - 1)
+            $isDir = if ($isLast) { $it.IsDir } else { $true }
+            $exec = if ($isLast) { $it.Exec } else { $false }
+            $key = $acc.ToLower()
+            if ($seen.ContainsKey($key)) { continue }
+            $seen[$key] = $true
+            $paths.Add([pscustomobject]@{ Path = $acc.Replace('\', '/'); IsDir = $isDir; Mode = if ($isDir) { '0755' } else { if ($exec) { '0755' } else { '0644' } } })
+        }
+    }
+
+    if ($fsc) {
+        $lines = @(Get-Content -LiteralPath $fsc.FullName -Encoding UTF8)
+        $have = @{}
+        foreach ($l in $lines) { $p = ($l -split '\s+')[0]; if ($p) { $have[$p.TrimStart('/').ToLower()] = $true } }
+        $add = @()
+        foreach ($p in $paths) { if (-not $have.ContainsKey($p.Path.ToLower())) { $add += ("{0} 0 0 {1}" -f $p.Path, $p.Mode) } }
+        if ($add.Count) {
+            [System.IO.File]::AppendAllText($fsc.FullName, (($add -join "`n") + "`n"), $script:Utf8NoBom)
+            Say "  fs_config 补写 $($add.Count) 条 → $($fsc.Name)" DarkGray
+        }
+    }
+
+    if ($fc) {
+        $text = Get-Content -LiteralPath $fc.FullName -Raw -Encoding UTF8
+        if (-not $text) { $text = '' }
+        $add = @()
+        foreach ($p in $paths) {
+            if ($text -match ('(?m)^/' + [regex]::Escape($p.Path) + '\s')) { continue }
+            $label = if ($p.Mode -eq '0755' -and -not $p.IsDir -and $p.Path -match '/bin/|/xbin/') { 'system_file' } else { 'system_file' }
+            $add += ("/{0} u:object_r:{1}:s0" -f $p.Path, $label)
+        }
+        if ($add.Count) {
+            if ($text -and -not $text.EndsWith("`n")) { $text += "`n" }
+            [System.IO.File]::WriteAllText($fc.FullName, $text + ($add -join "`n") + "`n", $script:Utf8NoBom)
+            Say "  file_contexts 补写 $($add.Count) 条 → $($fc.Name)" DarkGray
+        }
+    }
+}
+
+function Invoke-ServiceRules {
+    param([string]$RootPath, [hashtable]$Rules)
+
+    $cleanNames = @($Rules['清理'] | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $addLines = @($Rules['添加'])
+
+    $rcFiles = @(Get-ChildItem -LiteralPath $RootPath -Recurse -Force -Filter '*.rc' -File -ErrorAction SilentlyContinue)
+    if (-not $rcFiles.Count) { Say '  （没有找到 *.rc 文件）' DarkGray; return }
+
+    # ---- 清理 ----
+    Head "服务规则 · 清理（$($cleanNames.Count) 个 service 名 + 可执行文件已缺失的 service）"
+    foreach ($rc in $rcFiles) {
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $lines.AddRange([string[]](Get-Content -LiteralPath $rc.FullName -Encoding UTF8))
+        $drop = New-Object 'bool[]' $lines.Count
+        $changed = $false
+        for ($i = 0; $i -lt $lines.Count; $i++) {
+            $l = $lines[$i]
+            if ($l -notmatch '^service\s+(\S+)\s+(\S+)') { continue }
+            $name = $Matches[1]; $exe = $Matches[2]
+            $reason = $null
+            if ($cleanNames -contains $name) { $reason = '规则指定' }
+            elseif ($exe.StartsWith('/')) {
+                $p = Join-Path $RootPath ($exe.TrimStart('/').Replace('/', '\'))
+                if (-not (Test-Path -LiteralPath $p)) { $reason = '可执行文件不存在' }
+            }
+            if ($reason) {
+                $j = $i
+                while ($j -lt $lines.Count) {
+                    if ($j -ne $i -and $lines[$j] -match '^\S') { break }
+                    $drop[$j] = $true; $j++
+                }
+                if ($Apply) { Say ("  - {0} :: service {1}（{2}）" -f $rc.Name, $name, $reason) DarkYellow }
+                else { Say ("  - {0} :: service {1}（{2}）" -f $rc.Name, $name, $reason) DarkYellow }
+                $script:Count.RcRemoved++
+                $changed = $true
+                $i = $j - 1
+            }
+        }
+        if ($changed -and $Apply) {
+            $keep = @()
+            for ($i = 0; $i -lt $lines.Count; $i++) { if (-not $drop[$i]) { $keep += $lines[$i] } }
+            [System.IO.File]::WriteAllText($rc.FullName, ($keep -join "`n") + "`n", $script:Utf8NoBom)
+        }
+    }
+
+    # ---- 添加 ----
+    if ($addLines.Count) {
+        Head "服务规则 · 添加（$($addLines.Count) 行）"
+        $cands = @('system\system\init.rc', 'boot\init.rc', 'system\etc\init\hw\init.rc', 'system\core\rootdir\init.rc', 'system\init.rc')
+        $target = $null; $fallback = $null
+        foreach ($c in $cands) { $full = Join-Path $RootPath $c; if (Test-Path -LiteralPath $full) { $target = $full; break } }
+        if (-not $target) {
+            $fallback = Join-Path $RootPath 'system\etc\init\blank_screen.rc'
+            $target = $fallback
+        }
+        Say "  目标：$($target.Substring($RootPath.Length).TrimStart('\'))" DarkGray
+        $text = if (Test-Path -LiteralPath $target) { Get-Content -LiteralPath $target -Raw -Encoding UTF8 } else { '' }
+        if (-not $text) { $text = '' }
+
+        # 按块拆分
+        $blocks = [System.Collections.Generic.List[object]]::new()
+        $curBlock = $null
+        foreach ($l in $addLines) {
+            if ($l -match '^\S') { if ($curBlock) { $blocks.Add($curBlock) }; $curBlock = [System.Collections.Generic.List[string]]::new(); $curBlock.Add($l) }
+            elseif ($curBlock) { $curBlock.Add($l) }
+        }
+        if ($curBlock) { $blocks.Add($curBlock) }
+
+        foreach ($b in $blocks) {
+            $head = $b[0]
+            $exists = $false
+            if ($head -match '^service\s+(\S+)') { $n = $Matches[1]; $exists = $text -match ('(?m)^service\s+' + [regex]::Escape($n) + '\s') }
+            else { $exists = $text -match ('(?m)^' + [regex]::Escape($head.Trim()) + '\s*$') }
+            if ($exists) { Say "  · 已存在，跳过：$head" DarkGray; continue }
+            Say "  + $head" DarkYellow
+            if (-not $Apply) { $script:Count.WouldRcAdd++; continue }
+            if ($text -and -not $text.EndsWith("`n")) { $text += "`n" }
+            if ($text -and -not $text.EndsWith("`n`n")) { $text += "`n" }
+            $text += ($b -join "`n") + "`n"
+            $script:Count.RcAdded++
+        }
+        if ($Apply -and $script:Count.RcAdded) {
+            New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+            [System.IO.File]::WriteAllText($target, $text, $script:Utf8NoBom)
+        }
+    }
+}
+
+# ────────────────────────────── 主流程 ──────────────────────────────
+try {
+    switch ($Action) {
+        'info' {
+            if (-not $Image) { throw '缺少 -Image' }
+            $fmt = Get-ImageFormat $Image
+            $fi = Get-Item -LiteralPath $Image
+            Head '固件识别'
+            Say ("  文件      : {0}" -f $fi.FullName)
+            Say ("  大小      : {0} MB" -f [math]::Round($fi.Length / 1MB, 1))
+            Say ("  格式      : {0}" -f $fmt)
+            if ($Root) {
+                $parts = @(Get-ChildItem -LiteralPath $Root -Directory -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name)
+                Say ("  解包目录  : {0}（{1} 个顶层目录：{2}）" -f $Root, $parts.Count, ($parts -join ', '))
+            }
+        }
+        'unpack' { Invoke-Unpack }
+        'pack' { Invoke-Pack }
+        'rules' {
+            if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { throw '缺少有效的 -Root（已解包固件目录）' }
+            $fr = Read-RuleFile (Join-Path $RulesDir '文件规则.txt')
+            $sr = Read-RuleFile (Join-Path $RulesDir '服务规则.txt')
+            Head ("处理目录：{0}" -f $Root)
+            Say ("  模式：{0}" -f $(if ($Apply) { '执行（会改动文件）' } else { '预览（不改动，加 -Apply 执行）' })) $(if ($Apply) { 'Yellow' } else { 'DarkGray' })
+            Say ("  规则：{0}" -f $RulesDir) DarkGray
+            $backup = Join-Path $Root ('_backup\' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            if ($Apply -and -not $NoBackup) { New-Item -ItemType Directory -Path $backup -Force | Out-Null; Say ("  备份：{0}" -f $backup) DarkGray }
+
+            Invoke-FileRules -RootPath $Root -Rules $fr -BackupRoot $backup -NoClean:$SkipClean -NoAppend:$SkipAppend
+            if (-not $SkipService) { Invoke-ServiceRules -RootPath $Root -Rules $sr }
+
+            Head '汇总'
+            if ($Apply) {
+                Say ("  删除 {0} 项 / 复制 {1} 个文件 / 跳过未变 {2} 个 / rc 移除 {3} 个 service / rc 追加 {4} 块 / 失败 {5}" -f `
+                        $script:Count.Deleted, $script:Count.Copied, $script:Count.Skipped, $script:Count.RcRemoved, $script:Count.RcAdded, $script:Count.Failed)
+            } else {
+                Say ("  将删除 {0} 项 / 将追加 {1} 条 / rc 将移除 {2} 个 service / rc 将追加 {3} 块" -f `
+                        $script:Count.WouldDelete, $script:Count.WouldAppend, $script:Count.RcRemoved, $script:Count.WouldRcAdd) Yellow
+                Say "  以上为预览结果，加 -Apply（或点「执行处理」）才会真正执行。" Yellow
+            }
+        }
+    }
+} catch {
+    Bad $_.Exception.Message
+    exit 1
+}

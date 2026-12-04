@@ -1,0 +1,143 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "fwkit 固件处理接口",
+    "version": "0.01",
+    "description": "安卓电视盒子固件（rk / allwinner / amlogic / mstar / ext4 / sparse / erofs / super）识别、解包、目录编辑、APK 管理、build.prop 修改、规则清理与打包。只监听 127.0.0.1，本地调用，不需要授权。"
+  },
+  "servers": [ { "url": "http://127.0.0.1:8765" } ],
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "服务是否在跑",
+        "responses": { "200": { "description": "ok", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "version": { "type": "string" }, "port": { "type": "integer" } } } } } } }
+      }
+    },
+    "/info": {
+      "post": {
+        "summary": "识别固件类型和结构",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["image"], "properties": { "image": { "type": "string", "description": "固件文件完整路径" } } } } } },
+        "responses": { "200": { "description": "识别结果（kind 为 rkfw/aw/aml/mstar/sparse/ext4/erofs/super/gzip/lz4/7z/zip/tar/raw）" } }
+      }
+    },
+    "/unpack": {
+      "post": {
+        "summary": "解包固件到目录",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["image"], "properties": { "image": { "type": "string" }, "out": { "type": "string", "description": "输出目录，缺省为 <镜像名>.dump" } } } } } },
+        "responses": { "200": { "description": "解包结果" } }
+      }
+    },
+    "/rules": {
+      "post": {
+        "summary": "按规则清理/追加/处理 service，或只做预览",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "apply": { "type": "boolean", "description": "false 只预览，true 真正改文件" }, "noBackup": { "type": "boolean" }, "skipClean": { "type": "boolean" }, "skipAppend": { "type": "boolean" }, "skipService": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "命中/删除/追加明细" } }
+      }
+    },
+    "/pack": {
+      "post": {
+        "summary": "把目录打包成镜像",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "out": { "type": "string", "description": "输出镜像路径" }, "chip": { "type": "string", "enum": ["raw", "rk", "aw", "aml"], "description": "缺省 raw（直接 ext4 镜像）" }, "sizeBytes": { "type": "integer" } } } } } },
+        "responses": { "200": { "description": "打包结果" } }
+      }
+    },
+    "/fs/list": {
+      "post": {
+        "summary": "列目录",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "path": { "type": "string", "description": "相对 root 的子路径" } } } } } },
+        "responses": { "200": { "description": "文件列表" } }
+      }
+    },
+    "/fs/read": {
+      "post": {
+        "summary": "读文件（文本，自动识别编码）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "path"], "properties": { "root": { "type": "string" }, "path": { "type": "string" }, "maxBytes": { "type": "integer" } } } } } },
+        "responses": { "200": { "description": "文件内容" } }
+      }
+    },
+    "/fs/write": {
+      "post": {
+        "summary": "写文件（默认先备份到 _backup\\<时间戳>\\）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "path", "content"], "properties": { "root": { "type": "string" }, "path": { "type": "string" }, "content": { "type": "string" }, "backup": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "写入结果" } }
+      }
+    },
+    "/fs/delete": {
+      "post": {
+        "summary": "删文件/目录（先备份）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "paths"], "properties": { "root": { "type": "string" }, "paths": { "description": "数组或单个字符串", "oneOf": [ { "type": "array", "items": { "type": "string" } }, { "type": "string" } ] }, "backup": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "删除明细" } }
+      }
+    },
+    "/apk/list": {
+      "post": {
+        "summary": "列出固件里所有 apk",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "apk 列表（name/path/size）" } }
+      }
+    },
+    "/apk/add": {
+      "post": {
+        "summary": "添加 apk 到 system/app/<名>/",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "file"], "properties": { "root": { "type": "string" }, "file": { "type": "string", "description": "本机 apk 路径" }, "dest": { "type": "string", "description": "自定义相对路径（可选）" } } } } } },
+        "responses": { "200": { "description": "添加结果" } }
+      }
+    },
+    "/apk/delete": {
+      "post": {
+        "summary": "删 apk（只写文件名会自动查找，先备份）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "apks"], "properties": { "root": { "type": "string" }, "apks": { "description": "数组或单个字符串", "oneOf": [ { "type": "array", "items": { "type": "string" } }, { "type": "string" } ] }, "backup": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "删除明细" } }
+      }
+    },
+    "/prop/list": {
+      "post": {
+        "summary": "列出固件内所有 build.prop / *.prop",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "文件列表" } }
+      }
+    },
+    "/prop/get": {
+      "post": {
+        "summary": "读某个 prop 文件全部键值",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "path"], "properties": { "root": { "type": "string" }, "path": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "键值表" } }
+      }
+    },
+    "/prop/set": {
+      "post": {
+        "summary": "改/加 prop 键值（保存前留 .bak）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root", "path", "key", "value"], "properties": { "root": { "type": "string" }, "path": { "type": "string" }, "key": { "type": "string" }, "value": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "修改结果" } }
+      }
+    },
+    "/update/check": {
+      "post": {
+        "summary": "检查新版本",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "manifest": { "type": "string", "description": "清单地址，缺省读程序目录 update.url" } } } } } },
+        "responses": { "200": { "description": "current/latest/hasUpdate/notes/fileCount" } }
+      }
+    },
+    "/update/apply": {
+      "post": {
+        "summary": "下载并安装更新（服务会退出以完成替换）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "manifest": { "type": "string" }, "restart": { "type": "boolean", "description": "替换后是否重开界面，默认 true" } } } } } },
+        "responses": { "200": { "description": "from/to/fileCount/stage" } }
+      }
+    },
+    "/jobs": {
+      "post": {
+        "summary": "提交长任务（解包/规则/打包），返回 jobId",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["unpack", "rules", "pack", "info"] }, "image": { "type": "string" }, "root": { "type": "string" }, "out": { "type": "string" }, "chip": { "type": "string" }, "apply": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "jobId" } }
+      }
+    },
+    "/jobs/{id}": {
+      "get": {
+        "summary": "查任务状态和日志",
+        "parameters": [ { "name": "id", "in": "path", "required": true, "schema": { "type": "string" } } ],
+        "responses": { "200": { "description": "state / log / result" } }
+      }
+    }
+  }
+}

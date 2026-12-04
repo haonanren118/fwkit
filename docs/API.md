@@ -1,0 +1,124 @@
+# fwkit 接口说明（给豆包等智能体用）
+
+程序目录里的 `fwkitd.exe` 是一个本地 HTTP 接口服务，让智能体直接读写解包后的固件目录、管理 APK、改 build.prop、跑规则、打包镜像。
+
+- 只绑 `127.0.0.1`，外网访问不到，不需要授权。
+- 默认端口 `8765`：`fwkitd.exe`；换端口 `fwkitd.exe --port 8766`；要口令 `fwkitd.exe --token 你的口令`（调用时加请求头 `X-Fwkit-Token: 你的口令`）。
+- 请求体都是 JSON（`Content-Type: application/json`），返回也是 JSON，`ok` 为 `true/false`，失败带 `error`。
+- 路径安全：`/fs/*`、`/apk/*`、`/prop/*` 只能操作 `root` 目录里面的文件，越界会报「路径越界」。
+- 改文件默认先备份到 `root\_backup\<时间戳>\`，出问题从那儿拿回来。
+
+机器可读的接口描述在 `GET http://127.0.0.1:8765/openapi.json`，可以直接导入成工具。
+
+## 常用调用
+
+先确认服务在跑：
+
+```bash
+curl http://127.0.0.1:8765/health
+```
+
+识别固件是什么封装（rk / allwinner / amlogic / mstar / ext4 / sparse / erofs / super / zip…）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/info -H "Content-Type: application/json" \
+  -d '{"image":"D:\\fw\\box.img"}'
+```
+
+解包到 `box.img.dump`（不传 `out` 就是镜像同目录的 `<镜像名>.dump`）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/unpack -H "Content-Type: application/json" \
+  -d '{"image":"D:\\fw\\box.img"}'
+```
+
+看解出来的目录，读一个文件，改一个文件：
+
+```bash
+curl -X POST http://127.0.0.1:8765/fs/list -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","path":"system\\system"}'
+
+curl -X POST http://127.0.0.1:8765/fs/read -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","path":"system\\system\\build.prop"}'
+
+curl -X POST http://127.0.0.1:8765/fs/write -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","path":"system\\system\\build.prop","content":"ro.product.model=MyBox\n"}'
+```
+
+删文件、删 APK（都会先备份；`paths` / `apks` 可以传数组，也可以只传一个字符串）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/fs/delete -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","paths":["system\\system\\app\\Ad\\Ad.apk"]}'
+
+curl -X POST http://127.0.0.1:8765/apk/list -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump"}'
+
+curl -X POST http://127.0.0.1:8765/apk/delete -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","apks":"Ad.apk"}'
+```
+
+加 APK（自动放到 `system\system\app\<名>\`）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/apk/add -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","file":"D:\\apk\\TVLauncher.apk"}'
+```
+
+改 build.prop 的单个键（比整文件写更安全，保存前留 `.bak`）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/prop/set -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","path":"system\\system\\build.prop","key":"ro.product.model","value":"MyBox"}'
+```
+
+按规则清理 / 追加 / 处理 service，`apply=false` 只预览不落盘：
+
+```bash
+curl -X POST http://127.0.0.1:8765/rules -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","apply":false}'
+
+curl -X POST http://127.0.0.1:8765/rules -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","apply":true,"skipAppend":true}'
+```
+
+打包成镜像（`chip` 默认 `raw`，原机是 RK / 全志 / 晶晨封装就传 `rk` / `aw` / `aml`）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/pack -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump","out":"D:\\fw\\box_new.img","chip":"raw"}'
+```
+
+## 长任务：/jobs
+
+解包、打包、跑规则可能要几分钟，HTTP 会超时，用任务队列：先提交拿 `jobId`，再轮询。
+
+```bash
+# 提交（task 里放的就是上面各接口的 JSON，另加 action）
+curl -X POST http://127.0.0.1:8765/jobs -H "Content-Type: application/json" \
+  -d '{"task":{"action":"unpack","image":"D:\\fw\\box.img"}}'
+# -> {"ok":true,"jobId":"job0001-201530","poll":"/jobs/job0001-201530"}
+
+# 轮询（state: queued / running / done / failed，log 是实时输出）
+curl http://127.0.0.1:8765/jobs/job0001-201530
+```
+
+`GET /jobs` 列出所有任务。
+
+## 热更新
+
+- `POST /update/check`：比对程序目录 `version.txt` 与清单版本，返回 `current / latest / hasUpdate / notes / fileCount`。
+- `POST /update/apply`：下载 → SHA256 校验 → 交给 `updater.ps1`（等进程退出、备份旧文件到 `_backup_update\<时间戳>\`、覆盖、可选重开界面）。接口服务会主动退出以完成替换，`restart` 控制替换后是否重开 `fwkit.exe`。
+
+清单默认地址写在程序目录 `update.url` 第一行（支持 http(s)、`file://`、本地路径），也可以在请求里传 `manifest`。
+
+```bash
+curl -X POST http://127.0.0.1:8765/update/check -H "Content-Type: application/json" -d '{}'
+```
+
+## 智能体提示
+
+- 顺序固定：`/info` 看是什么 → `/unpack`（或 `/jobs`）解包 → `/fs/*`、`/apk/*`、`/prop/*` 改 → `/pack` 打包。
+- 改固件前先 `/rules` 预览（`apply:false`），确认命中项再 `apply:true`。
+- 打包的 `chip` 要和原镜像一致，否则刷不进机器。
+- 所有写操作都有备份，回滚就是去 `_backup` 里拷回来。

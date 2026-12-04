@@ -1,0 +1,213 @@
+# fwkit v0.01 —— 电视盒子固件处理工具
+
+安卓电视盒子的固件清理 / 追加 / 解包 / 打包工具，带图形界面，本地运行，不联网、不需要授权。
+
+问题反馈 Q群：**708144970**
+
+## 安装
+
+双击 `Setup.exe`，默认装到 `%LOCALAPPDATA%\Programs\fwkit`（不需要管理员权限），会自动创建
+桌面快捷方式和开始菜单项。卸载在「设置 → 应用 → fwkit v0.01」或开始菜单里，卸载会同时清掉快捷方式和注册表项。
+
+不想安装也可以：把 `Setup.exe` 用 7-Zip 右键解压出来，整个文件夹拷到哪都能跑。
+
+## 界面怎么用
+
+窗口从上到下三行：
+
+1. **镜像路径**：把固件拖进窗口，或者点「选择镜像」。**拖进来就会自动解包**到同一目录的 `<镜像名>.dump`，解包目录那栏自动填好。这一栏是下拉框，会记住最近用过的 8 条路径。
+2. **解包目录**：解包后的目录；打包时这栏要改成新的镜像文件名，例如 `D:\out\new.img`。
+3. 按钮：
+
+| 按钮 | 作用 |
+| --- | --- |
+| 选择镜像 | 挑一个固件镜像文件，并自动解包 |
+| 解包镜像 | 按格式自动挑工具解到「解包目录」，空着会自动填 `<镜像名>.dump` |
+| 选择目录 | 挑一个已解包的固件目录填进「镜像路径」 |
+| 打包镜像 | 把改好的目录回封成镜像（命令行 `-Chip` 可选 rk / aw / aml / raw，不给就按目录特征推断） |
+| 编辑文件规则 | 打开 `rules\文件规则.txt` |
+| 编辑服务规则 | 打开 `rules\服务规则.txt` |
+| 浏览固件 | 用资源管理器打开解包目录，直接看/替换文件 |
+| APK管理 | 列出固件里所有 apk，可勾选删除（先备份到 `_backup`）或放入新 apk |
+| 编辑build.prop | 找到目录里所有 build.prop，选一个改，保存前自动留 `build.prop.bak` |
+| 一键处理 | 弹出任务列表，勾选后按「规则处理 → 打包」串起来跑 |
+| 更多选项▾ | 识别固件 / 规则预览 / 打开程序·规则·备份目录 / 关于 |
+| 日志清屏 | 清空日志区 |
+
+日志按 `[时:分:秒]` 逐行打时间戳，标题行蓝色、删除项褐色、追加项绿色、报错红色。
+
+## 改固件的三种方式
+
+1. **直接改文件**：点「浏览固件」打开解包目录，丢 apk 进 `app`、改 `etc` 里的配置，改完点「打包镜像」。
+2. **APK管理**：列表里勾掉不要的（跑量、推广、预装），或「添加 APK」把本地 apk 放进 `system\system\app\<名字>\`。
+3. **规则批量改**：常用清理项写进 `rules\文件规则.txt`，服务写进 `服务规则.txt`，点「一键处理」。
+
+## 一键处理
+
+点「一键处理」会弹出任务列表，逐项勾：
+
+- 清理文件（读 `文件规则.txt` 的 `[清理]`）
+- 追加文件 / 补 `fs_config`、`file_contexts` 权限
+- 清理 / 添加 service（读 `服务规则.txt`）
+- 处理前备份原镜像（复制到 `_backup_image\时间戳\`）
+- 处理完成后自动打包镜像（输出名可在弹窗里改，默认 `<镜像名>_repacked_<时间>.img`）
+
+确定后按顺序执行：规则处理 → 打包，全程日志可见；删除的文件进 `<解包目录>\_backup\时间戳\`，镜像进 `_backup_image\`，都能原样拿回来。
+
+## 规则文件
+
+`rules\文件规则.txt`：
+
+```
+[清理]
+/app/TVLauncher        # 按路径结尾匹配，system、vendor 都适配
+bin/airship-agent      # 不写分区也行
+hulk                   # 只写名字 = 所有目录里找同名项
+/app/*_signed          # 支持通配符，* 只在单层目录内生效
+
+[追加]
+.\syncfiles\ARMv8=/system          # 来源=固件内路径，目录按 MD5 只复制有变化的
+D:\my\build.prop=/system/build.prop
+```
+
+`rules\服务规则.txt`：
+
+```
+[清理]
+audio                  # 删掉所有 rc 里的 service audio 块
+                       # 没列出的 service，可执行文件不存在也会被删
+
+[添加]
+service mysvc /system/bin/sh /system/bin/myscript.sh
+    class main
+    user root
+    oneshot
+```
+
+追加位置按顺序找第一个存在的 `init.rc`：`system/system` → `boot` → `system/etc/init/hw` →
+`system/core/rootdir` → `system`；都没有就落到 `system/etc/init/blank_screen.rc`。
+同名 service / 同条件 on 块会自动跳过。
+
+## 安全设计
+
+- 预览模式永远不改文件，只有「执行处理」才动手；
+- 删除前整份备份到 `_backup\时间戳\`，目录结构原样保留，可直接拷回；
+- 追加按 MD5 比对，没变的不重写；
+- `_backup` 目录本身不会被规则扫到。
+
+## 目录结构
+
+```
+fwkit\
+├─ fwkit.exe            图形界面主程序
+├─ fwkit-cli.exe        命令行版（可拖镜像/目录到图标上）
+├─ fwkit.ps1            实际逻辑，可单独用 pwsh 跑
+├─ rules\               规则文件
+├─ bin\                 打包工具链（7z、simg2img、make_ext4fs、AFPTool、RKImageMaker、
+│                       AmlImagePack、imgRePacker、erofs、lpunpack…）
+├─ uninstall.exe        卸载程序
+└─ README.md
+```
+
+图形界面版也支持命令行参数，可以直接自动化：
+
+```powershell
+fwkit.exe -Action info   -Image D:\box\system.img
+fwkit.exe -Action unpack -Image D:\box\update.img -Out D:\box\unpack
+fwkit.exe -Action rules  -Root  D:\box\unpack            # 预览
+fwkit.exe -Action rules  -Root  D:\box\unpack -Apply     # 执行
+fwkit.exe -Action pack   -Root  D:\box\unpack -Out D:\box\new.img
+```
+
+## 已验证 / 未验证
+
+已实测：ext4 镜像识别 → 7z 解包 → 规则处理 → `make_ext4fs` 回包；sparse 镜像识别 →
+`simg2img` 转 raw → 解包 → 回包；规则引擎的删除、备份、MD5 增量追加、`init.rc` service 增删、
+`fs_config` / `file_contexts` 补写；安装与卸载流程。
+
+未在真机固件上验证：瑞芯微 `AFPTool` / `RKImageMaker` 整包回封、全志 `imgRePacker` 整包回封、
+晶晨 `AmlImagePack` 整包回封、晨星 MStar（只有 GUI 版工具）、super 分区回包。
+
+第一次上手建议拿不怕刷坏的机器跑：识别 → 解包 → 规则预览 → 执行 → 打包，确认 `_backup` 里有东西再刷。
+
+## 支持的固件格式
+
+识别靠文件头特征，不看扩展名：
+
+| 固件 | 特征 | 处理方式 |
+| --- | --- | --- |
+| ext4 分区镜像 | offset 1080 处有 `53 EF` | 7z 解包 / `make_ext4fs` 回包 |
+| sparse 稀疏镜像 | `3A FF 26 ED`（两种字节序都认） | `simg2img` 转 raw 再解 / `img2simg` 回包 |
+| erofs 镜像 | offset 1024 处 `E2 E1 F5 E0` | `extract.erofs` 解 / `mkfs.erofs` 回包 |
+| super 动态分区 | 头部含 `lpmake` | `lpunpack` 拆分区 |
+| 晶晨 Amlogic 烧录包 | `AML` 前缀 | `AmlImagePack` 解 / 回包（驱动 `aml_sdc_burn.ini`） |
+| 全志 Allwinner 线刷包 | `IMAGEWTY` | 7z 解 / `imgRePacker` 回包 |
+| 瑞芯微 RKFW / RKAF | `RKFW` / `RKAF` 前缀 | `AFPTool` + `RKImageMaker` 解 / 回包 |
+| 晨星 MStar | `MStar` / `MBOOT` 前缀 | 按内部镜像逐个处理 |
+| OTA 升级包 | zip（PK 头） | 7z 解到目录，再按里面的镜像走 |
+
+## 接口（给豆包等智能体用）
+
+`fwkitd.exe` 是本地 HTTP 接口服务，只绑 `127.0.0.1`，默认端口 8765：
+
+```powershell
+fwkitd.exe                          # 默认 8765
+fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwkit-Token）
+```
+
+端点：`/health`、`/openapi.json`、`/info`、`/unpack`、`/rules`、`/pack`、`/fs/list|read|write|delete`、
+`/apk/list|add|delete`、`/prop/list|get|set`、`/jobs`（长任务提交与轮询）、`/update/check|apply`。
+完整参数和 curl 示例见 `docs\API.md`，机器可读描述见 `docs\openapi.json`。
+
+## 热更新
+
+程序目录里两个文件决定更新行为：
+
+- `version.txt`：当前版本，界面标题和 `/health` 都读它，不用改代码。
+- `update.url`：清单地址，**只读第一条不以 `#` 开头的行**，支持 `https://`、`file://` 和本机路径。
+
+清单 `update.json`：
+
+```json
+{
+  "version": "v0.02",
+  "notes": "这一版改了什么",
+  "files": [
+    { "path": "fwkit.exe",  "url": "fwkit.exe",  "sha256": "…64位小写…" },
+    { "path": "rules\\文件规则.txt", "url": "rules/文件规则.txt", "sha256": "…" }
+  ],
+  "delete": [ "旧文件相对路径" ]
+}
+```
+
+点「更多选项▾ → 检查更新…」，或调 `POST /update/check`、`POST /update/apply`。流程：比对版本 →
+下载到 `%TEMP%\fwkit-update\` → 逐个校验 SHA256 → 启动 `updater.ps1` → 主程序退出 → 备份被覆盖的文件到
+`_backup_update\时间戳\` → 覆盖 → 按需重开程序。日志在 `%TEMP%\fwkit-update\update-*.log`。
+
+换机器、换服务器只要改 `update.url` 一行，程序本身不用重发。
+
+## 版本记录
+
+- **v0.01**（2026-12-04）：首个安装版。拖入镜像自动解包到 `<镜像名>.dump`；新增「浏览固件 / APK管理 /
+  编辑build.prop / 一键处理」整套改固件流程；界面按「镜像路径 / 解包目录 + 两行按钮 + 带时间戳日志」的布局；
+  路径栏改成会记忆历史的下拉框；规则预览与执行汇总分开统计；命令行支持 `fwkit-cli.exe info <固件>` 简写；
+  新增 `fwkitd.exe` 本地接口与 `docs\API.md`；新增热更新（`version.txt` + `update.url` + `updater.ps1`）。
+
+## 重新编译
+
+需要 .NET Framework 自带的 csc，不用装 SDK：
+
+```powershell
+# 图形界面
+& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:winexe /optimize+ `
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:fwkit.exe FwkitGui.cs
+
+# 命令行版（内嵌 fwkit.ps1）
+& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:exe /optimize+ `
+  /out:fwkit-cli.exe /resource:fwkit.ps1 fwkit_launcher.cs
+
+# 安装包（内嵌 fwkit.zip）
+& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:winexe /optimize+ `
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll `
+  /r:System.IO.Compression.FileSystem.dll /out:Setup.exe /resource:fwkit.zip,fwkit.zip Setup.cs
+```

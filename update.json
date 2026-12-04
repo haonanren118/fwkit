@@ -1,0 +1,67 @@
+{
+  "version": "v0.01",
+  "notes": "首个版本：界面/一键处理/APK管理/build.prop/本地接口/热更新",
+  "files": [
+    {
+      "path": "fwkit.exe",
+      "url": "fwkit.exe",
+      "sha256": "42c3bebe67596b06587c0a381e4a6139aa7be39a79062b0793f048d6ccebf642"
+    },
+    {
+      "path": "fwkit-cli.exe",
+      "url": "fwkit-cli.exe",
+      "sha256": "9bf8421958c30e33497eaa54d0be3bf68eb6d1f199be7a414890e7129258daea"
+    },
+    {
+      "path": "fwkitd.exe",
+      "url": "fwkitd.exe",
+      "sha256": "d629ba9031f08eab3a9db2c90743f77a85255ab72b6b3cc8ecd30b4104e3bf9d"
+    },
+    {
+      "path": "fwkit.ps1",
+      "url": "fwkit.ps1",
+      "sha256": "8720bc327bdb8d30f361527c9ac76c3da1c8a0dd099640507eb8c27c28d7bd34"
+    },
+    {
+      "path": "updater.ps1",
+      "url": "updater.ps1",
+      "sha256": "6b4d7cc87940b7a2f2b242ecccd0c47e7a1f6367d7714d6121aaea6ff7ab0bd4"
+    },
+    {
+      "path": "version.txt",
+      "url": "version.txt",
+      "sha256": "090ee569e04dfde97426a626dedc75c59fd0cc1afb683b8feeb95f8a2cae8904"
+    },
+    {
+      "path": "fwkit.ico",
+      "url": "fwkit.ico",
+      "sha256": "b261678ffac9a578070737de598140707bebbc15b8535ad8fac20ca214436989"
+    },
+    {
+      "path": "README.md",
+      "url": "README.md",
+      "sha256": "d43ec72c6484561cdeb967c0c9050eb2cc401c6142c432888f583a5b9b3b25b3"
+    },
+    {
+      "path": "docs/API.md",
+      "url": "docs/API.md",
+      "sha256": "011a669f4cad352ac44902a8cf2a090ce40e570dcec4e24d964e86f0f6e87195"
+    },
+    {
+      "path": "docs/openapi.json",
+      "url": "docs/openapi.json",
+      "sha256": "09276c2bf22738129afa8a3b017f0c70798635a46dbc060c8f1b40d047c13699"
+    },
+    {
+      "path": "rules/文件规则.txt",
+      "url": "rules/文件规则.txt",
+      "sha256": "48a0a3515ad9d8882d8092edcc7c0860fb140e67f735d85be80cf7a95bd46e5c"
+    },
+    {
+      "path": "rules/服务规则.txt",
+      "url": "rules/服务规则.txt",
+      "sha256": "bd84e46ecd5ee555a0b285a9ee721813f3c62a9f12bb2cfa2e9e442a9abcab1f"
+    }
+  ],
+  "delete": []
+}

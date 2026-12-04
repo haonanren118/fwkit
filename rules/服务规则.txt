@@ -1,0 +1,29 @@
+# fwkit 服务规则（清理 + 添加）
+# 用记事本编辑，保存后点程序里的「执行处理」生效。
+#
+# [清理] 区块：每行一个 service 名，所有 rc 文件里该名称的 service 块都会被删除。
+#   没有列出来的 service，只要它指向的可执行文件在固件里已经不存在，也会被自动删除。
+#
+# [添加] 区块：写要追加到 init.rc 末尾的 service 块或 on 触发块。
+#   1. 块头必须顶格（service ... 或 on ...），选项行用 4 个空格缩进；# 开头为注释，空行忽略。
+#   2. 追加位置取第一个存在的：
+#      system/system/init.rc → boot/init.rc → system/etc/init/hw/init.rc
+#      → system/core/rootdir/init.rc → system/init.rc
+#   3. 上面都不存在时，追加到 system/etc/init/blank_screen.rc。
+#   4. 目标 init.rc 里已有同名 service 或同条件 on 块，会自动跳过，不会重复添加。
+
+[清理]
+# 每行一个 service 名
+audio
+
+
+[添加]
+# 去掉下面行首的 # 即生效（示例）
+#service mysvc /system/bin/sh /system/bin/myscript.sh
+#    class main
+#    user root
+#    group root
+#    oneshot
+#
+#on property:sys.boot_completed=1
+#    start mysvc
