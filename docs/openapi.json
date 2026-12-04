@@ -43,7 +43,7 @@
     },
     "/check": {
       "post": {
-        "summary": "检查原包是否被置入 PCDN（可不先解包）",
+        "summary": "检查原包是否被置入 PCDN 或带后门（可不先解包）",
         "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "image": { "type": "string", "description": "固件文件；能列目录的格式直接看条目名，否则按字节搜" }, "root": { "type": "string", "description": "已解包目录，二选一" } } } } } },
         "responses": { "200": { "description": "clean=是否干净；log 里列出命中的路径" } }
       }
@@ -51,6 +51,13 @@
     "/purge": {
       "post": {
         "summary": "一键去除 PCDN（默认先备份到 _backup\\<时间戳>\\PCDN清理）",
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "noBackup": { "type": "boolean", "description": "true 直接删，不备份" } } } } } },
+        "responses": { "200": { "description": "ok / exitCode / backupDir / log" } }
+      }
+    },
+    "/clean": {
+      "post": {
+        "summary": "清理后门 / 伪装投放包（按 rules\\backdoor_rules.txt，默认先备份到 _backup\\<时间戳>\\后门清理）",
         "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "noBackup": { "type": "boolean", "description": "true 直接删，不备份" } } } } } },
         "responses": { "200": { "description": "ok / exitCode / backupDir / log" } }
       }
@@ -142,7 +149,7 @@
     "/jobs": {
       "post": {
         "summary": "提交长任务（解包/规则/打包），返回 jobId",
-        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["unpack", "rules", "pack", "info", "check", "purge"] }, "image": { "type": "string" }, "root": { "type": "string" }, "out": { "type": "string" }, "chip": { "type": "string" }, "apply": { "type": "boolean" } } } } } },
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "properties": { "action": { "type": "string", "enum": ["unpack", "rules", "pack", "info", "check", "purge", "clean"] }, "image": { "type": "string" }, "root": { "type": "string" }, "out": { "type": "string" }, "chip": { "type": "string" }, "apply": { "type": "boolean" } } } } } },
         "responses": { "200": { "description": "jobId" } }
       }
     },

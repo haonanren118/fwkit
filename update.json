@@ -1,26 +1,26 @@
 {
     "version":  "v0.0.1",
-    "notes":  "修：旧版晶晨烧录包识别与解包；检查原包按分区条目名判定，不再误报；1.3 GB 镜像解包+检查约 14 秒",
+    "notes":  "新增后门/伪装投放包清理（clean、POST /clean）；主界面去掉去除PCDN按钮；晶晨旧包识别与分区级检查",
     "files":  [
                   {
                       "path":  "fwkit.exe",
                       "url":  "fwkit.exe",
-                      "sha256":  "083082e1d4162189d2cf36cd1f81e1f8f2d3e96c204dca1132408d0888728fd4"
+                      "sha256":  "95d85c7de2393f0522c7d8debd2a5deed3adcb400aef454ab3c7c7c8e49ca67f"
                   },
                   {
                       "path":  "fwkit-cli.exe",
                       "url":  "fwkit-cli.exe",
-                      "sha256":  "e9f74faa64e4e40625e7701eaf1a25c4344dbcd57c60fd30dce00a7913275ecc"
+                      "sha256":  "0cfe2519485b991540bf44eb7fb7f8d1eae41c3ed9438bb27c41c93f348840aa"
                   },
                   {
                       "path":  "fwkitd.exe",
                       "url":  "fwkitd.exe",
-                      "sha256":  "5b0a5911451c5f40b22939818cb0caef9750ac0bb8bfcaf52fdf9bc2d8a85bcd"
+                      "sha256":  "a4d1a3b950a509f0eb4166ac5709009c714d5270c8e19ee830e86a08436b7473"
                   },
                   {
                       "path":  "fwkit.ps1",
                       "url":  "fwkit.ps1",
-                      "sha256":  "36cd6c760ec5a4b55b5c921f907047eb0e1bdaee6dd13b91bd20579cee143d6c"
+                      "sha256":  "8558d8c8200fed800a19cd063cebd8571f96572d3b0c6b896944cf3a777358a6"
                   },
                   {
                       "path":  "updater.ps1",
@@ -40,17 +40,17 @@
                   {
                       "path":  "README.md",
                       "url":  "README.md",
-                      "sha256":  "9d5fb6f526704cd31e21b6d46f7bdb7b516b25fa688d728312c375c0c6b65efb"
+                      "sha256":  "dd19f0f710387fef1c0ff31e55942b04e8b67951c5ac13b4b2de1cf62b609b37"
                   },
                   {
                       "path":  "docs/API.md",
                       "url":  "docs/API.md",
-                      "sha256":  "6acdcf6d3156bd1ad949efcc58d1b334f073d1fd989011e2b5d40f4572c0ff38"
+                      "sha256":  "1496d405360bfcc89e75e03408c4e2a5192ff54b9630081828ac1d26d9abe856"
                   },
                   {
                       "path":  "docs/openapi.json",
                       "url":  "docs/openapi.json",
-                      "sha256":  "cb73e56d4518dc59233f7bdc274de7c8ac13c14f6cdfa87e82834a736d9a329a"
+                      "sha256":  "37fad800131669f9388be740f54bc4d45de37913f799ffc95ceff232417ec86a"
                   },
                   {
                       "path":  "testkey.pfx",
@@ -66,6 +66,16 @@
                       "path":  "rules/服务规则.txt",
                       "url":  "rules/服务规则.txt",
                       "sha256":  "bd84e46ecd5ee555a0b285a9ee721813f3c62a9f12bb2cfa2e9e442a9abcab1f"
+                  },
+                  {
+                      "path":  "rules/pcdn_allow.txt",
+                      "url":  "rules/pcdn_allow.txt",
+                      "sha256":  "496eb000f7f585df3793d72588c3916e3fc3971b59903f44d9888e2d7612a427"
+                  },
+                  {
+                      "path":  "rules/backdoor_rules.txt",
+                      "url":  "rules/backdoor_rules.txt",
+                      "sha256":  "9c4c30b897c0841f70ba5aa6d32e841ec96e7539dad58df3b8bdc62a44d6e826"
                   }
               ],
     "delete":  [

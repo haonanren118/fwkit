@@ -26,7 +26,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('info', 'unpack', 'pack', 'rules', 'check', 'purge')]
+    [ValidateSet('info', 'unpack', 'pack', 'rules', 'check', 'purge', 'clean')]
     [string]$Action = 'info',
 
     # 固件镜像（info / unpack / pack 用）
@@ -253,6 +253,7 @@ function Invoke-Pack {
     if (-not $Out) { throw '缺少 -Out' }
     if ($Out.ToLowerInvariant().EndsWith('.zip')) { Invoke-PackZip -Root $Root -Out $Out; return }
     Assert-NoPcdn $Root
+    Show-BackdoorWarn $Root
 
     if (-not $Chip) {
         # 按目录里的特征自动判断
@@ -343,6 +344,127 @@ function Find-PcdnItems {
         if (-not $ok) { $hits += $rel }
     }
     return $hits
+}
+
+# ────────────────────────────── 后门清理 ──────────────────────────────
+# 规则在 rules\backdoor_rules.txt：一行一个路径尾巴，按结尾匹配，支持 * 通配。
+# 命中项先备份到 解包目录\_backup\<时间戳>\后门清理\ 再删，init 里对它的引用一并注释。
+
+function Get-BackdoorRules {
+    $list = @()
+    $f = Join-Path $RulesDir 'backdoor_rules.txt'
+    if (-not (Test-Path -LiteralPath $f)) { return $list }
+    foreach ($line in (Get-Content -LiteralPath $f -Encoding UTF8)) {
+        $t = "$line".Trim()
+        if ($t -and -not $t.StartsWith('#')) { $list += $t.ToLowerInvariant().TrimStart('\') }
+    }
+    return $list
+}
+
+function Test-BackdoorPath {
+    param([string]$Rel, [string[]]$Rules)
+    $low = $Rel.ToLowerInvariant().Replace('/', '\')
+    foreach ($r in $Rules) {
+        $p = $r.Replace('/', '\')
+        if ($low -eq $p) { return $true }
+        if ($low.EndsWith('\' + $p)) { return $true }
+        # 规则里带通配时用 -like 比尾巴
+        if ($p.Contains('*')) {
+            $tail = $low
+            if ($tail -like ('*\' + $p)) { return $true }
+            if ($tail -like $p) { return $true }
+        }
+    }
+    return $false
+}
+
+function Find-BackdoorItems {
+    param([string]$RootPath)
+    $rules = @(Get-BackdoorRules)
+    $hits = @()
+    if ($rules.Count -eq 0) { return $hits }
+    foreach ($f in @(Get-ChildItem -LiteralPath $RootPath -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+        if (-not $f.FullName.StartsWith($RootPath)) { continue }
+        $rel = $f.FullName.Substring($RootPath.Length).TrimStart('\')
+        if ($rel -like '_backup*') { continue }
+        if (Test-BackdoorPath $rel $rules) { $hits += [pscustomobject]@{ Rel = $rel; Size = $f.Length } }
+    }
+    return $hits
+}
+
+function Invoke-CleanBackdoor {
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root -PathType Container)) { throw '缺少有效的 -Root（已解包固件目录）' }
+    Head '清理后门 / 伪装投放包'
+    Say ("  目录：{0}" -f $Root) DarkGray
+
+    $rules = @(Get-BackdoorRules)
+    if ($rules.Count -eq 0) { Say "规则文件是空的：$RulesDir\backdoor_rules.txt" Yellow; return }
+
+    $hits = @(Find-BackdoorItems $Root)
+    if ($hits.Count -eq 0) { Say '没扫到后门文件，目录是干净的' Green; return }
+
+    Say ("  命中 {0} 个可疑文件：" -f $hits.Count)
+    foreach ($h in $hits) { Say ("    {0}（{1} 字节）" -f $h.Rel, $h.Size) DarkGray }
+
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backup = Join-Path $Root ('_backup\' + $stamp + '\后门清理')
+    if (-not $NoBackup) { Say ("  备份到：{0}" -f $backup) DarkGray }
+
+    $done = 0; $fail = 0
+    foreach ($h in $hits) {
+        $src = Join-Path $Root $h.Rel
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        if ($NoBackup) {
+            Remove-Item -LiteralPath $src -Force -ErrorAction SilentlyContinue
+        } else {
+            $dst = Join-Path $backup $h.Rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $src) { Bad "  删不掉（占用或只读）：$($h.Rel)"; $fail++ }
+        else { Say "  已备份并删除：$($h.Rel)" Red; $done++ }
+    }
+
+    # init 脚本里对后门文件的启动引用一并注释，免得残留服务反复拉起
+    $names = @()
+    foreach ($h in $hits) { $names += ([System.IO.Path]::GetFileName($h.Rel)).ToLowerInvariant() }
+    $rcFixed = 0
+    foreach ($f in @(Get-ChildItem -LiteralPath $Root -Recurse -File -Filter '*.rc' -Force -ErrorAction SilentlyContinue)) {
+        if ($f.FullName.ToLowerInvariant().Contains('_backup')) { continue }
+        $lines = [System.IO.File]::ReadAllLines($f.FullName)
+        $changed = $false
+        for ($i = 0; $i -lt $lines.Length; $i++) {
+            $lt = $lines[$i].ToLowerInvariant()
+            if ($lt.TrimStart().StartsWith('#')) { continue }
+            foreach ($n in $names) {
+                if ($n -and $lt.Contains($n)) { $lines[$i] = '# [fwkit] ' + $lines[$i]; $changed = $true; break }
+            }
+        }
+        if (-not $changed) { continue }
+        if (-not $NoBackup) {
+            $rel = $f.FullName.Substring($Root.Length).TrimStart('\')
+            $dst = Join-Path $backup $rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+        }
+        [System.IO.File]::WriteAllLines($f.FullName, $lines, $script:Utf8NoBom)
+        Say ("  ~ 注释掉启动引用：{0}" -f $f.FullName.Substring($Root.Length).TrimStart('\')) Yellow
+        $rcFixed++
+    }
+
+    Head '后门清理结果'
+    Say ("  删除 {0} 项 / 失败 {1} 项 / 注释启动引用 {2} 处" -f $done, $fail, $rcFixed)
+    if (-not $NoBackup -and $done -gt 0) { Say ("  备份：{0}" -f $backup) DarkGray }
+}
+
+function Show-BackdoorWarn {
+    param([string]$RootPath)
+    try {
+        $bd = @(Find-BackdoorItems $RootPath)
+        if ($bd.Count -eq 0) { return }
+        Warn "目录里还有 $($bd.Count) 个后门规则命中项，会被一起打进固件（想去掉就在「一键处理」里勾上清理后门）："
+        foreach ($b in ($bd | Select-Object -First 10)) { Warn ("  {0}（{1} 字节）" -f $b.Rel, $b.Size) }
+    } catch { }
 }
 
 function Assert-NoPcdn {
@@ -512,20 +634,29 @@ function Invoke-Check {
     if (-not $Target) { throw '缺少要检查的对象：用 -Image 指定固件，或用 -Root 指定已解包目录' }
 
     if (Test-Path -LiteralPath $Target -PathType Container) {
-        Head "检查原包 $([System.IO.Path]::GetFileName($Target.TrimEnd('\')))（PCDN）"
+        Head "检查原包 $([System.IO.Path]::GetFileName($Target.TrimEnd('\')))（PCDN / 后门）"
         $hits = @(Find-PcdnInTree $Target)
-        if ($hits.Count -eq 0) { Say '干净：没有 pcdn 相关条目' Green; return }
-        Bad "发现 $($hits.Count) 个 pcdn 相关条目："
-        foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
-        if ($hits.Count -gt 20) { Bad "  …另有 $($hits.Count - 20) 个" }
-        Say "这些条目在打包时会被拦下；如确认是原厂自带且必须保留，把路径写进 $RulesDir\pcdn_allow.txt" Yellow
+        if ($hits.Count -eq 0) { Say 'PCDN：干净，没有 pcdn 相关条目' Green }
+        else {
+            Bad "发现 $($hits.Count) 个 pcdn 相关条目："
+            foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
+            if ($hits.Count -gt 20) { Bad "  …另有 $($hits.Count - 20) 个" }
+            Say "这些条目在打包时会被拦下；如确认是原厂自带且必须保留，把路径写进 $RulesDir\pcdn_allow.txt" Yellow
+        }
+        $bd = @(Find-BackdoorItems $Target)
+        if ($bd.Count -eq 0) { Say '后门：没扫到规则里的后门 / 投放包' Green }
+        else {
+            Bad "后门：命中 $($bd.Count) 个可疑文件（点「一键处理」勾上清理后门即可删除）"
+            foreach ($b in ($bd | Select-Object -First 20)) { Bad ("  {0}（{1} 字节）" -f $b.Rel, $b.Size) }
+            if ($bd.Count -gt 20) { Bad "  …另有 $($bd.Count - 20) 个" }
+        }
         return
     }
 
     if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { throw "找不到：$Target" }
     $info = Get-Item -LiteralPath $Target
     $fmt = Get-ImageFormat $Target
-    Head "检查原包 $($info.Name)（PCDN）"
+    Head "检查原包 $($info.Name)（PCDN / 后门）"
     Say ("  格式：{0}，体积 {1} MB" -f $fmt, [math]::Round($info.Length / 1MB, 1)) DarkGray
     if ($fmt -eq 'unknown') { Show-Signature $Target }
 
@@ -1077,6 +1208,7 @@ try {
         'pack' { Invoke-Pack }
         'check' { Invoke-Check -Target $(if ($Root) { $Root } else { $Image }) }
         'purge' { Invoke-Purge }
+        'clean' { Invoke-CleanBackdoor }
         'rules' {
             if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { throw '缺少有效的 -Root（已解包固件目录）' }
             $fr = Read-RuleFile (Join-Path $RulesDir '文件规则.txt')

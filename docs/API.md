@@ -95,6 +95,36 @@ curl -X POST http://127.0.0.1:8765/pack -H "Content-Type: application/json" \
 {"ok":true,"out":"D:\\fw\\box_new.zip","sign":"ok","signedSizeBytes":35739}
 ```
 
+## PCDN 与后门
+
+`/check` 既能查固件文件（不必先解包），也能查已解包目录。判定以条目名为准：能列目录的格式直接看条目，晶晨分段包先拆开再逐个分区查（稀疏分区自动转 raw）；字节搜索只作参考，避免把加密内容里的随机字符串误判成 PCDN。
+
+```bash
+curl -X POST http://127.0.0.1:8765/check -H "Content-Type: application/json" \
+  -d '{"image":"D:\\fw\\box.img"}'
+
+curl -X POST http://127.0.0.1:8765/check -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump"}'
+```
+
+返回 `clean`（是否干净）、`exitCode`、`log`（命中的路径逐条列出）。
+
+去除 PCDN（命中项先备份到 `_backup\<时间戳>\PCDN清理\`，`noBackup:true` 直接删；init 脚本里对它的引用会注释掉）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/purge -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump"}'
+```
+
+清理后门 / 伪装投放包（按 `rules\backdoor_rules.txt`，同样先备份到 `_backup\<时间戳>\后门清理\`）：
+
+```bash
+curl -X POST http://127.0.0.1:8765/clean -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.img.dump"}'
+```
+
+两个接口都返回 `ok / exitCode / backupDir / log`。若命中项在分区镜像内部（如 `system.PARTITION`），`purge` 会拒绝执行并说明需要先单独解出分区文件系统，不会去重建分区。
+
 ## 长任务：/jobs
 
 解包、打包、跑规则可能要几分钟，HTTP 会超时，用任务队列：先提交拿 `jobId`，再轮询。

@@ -1,0 +1,20 @@
+# 后门 / 伪装投放包规则
+# 一行一个“路径尾巴”，不区分大小写，按结尾匹配：
+#   写 system/bin/hulk 时，system/bin/hulk、system/system/bin/hulk 都算命中
+# 支持 * 通配（如 framework/oat/*/sm.art）
+# 以 # 开头的是注释；想保留某个文件，把这一行删掉或前面加 #
+# 删除前都会先备份到 解包目录\_backup\<时间戳>\后门清理\
+
+# ── 常见伪装成系统组件的投放包（按已知样本整理，遇到新的直接加一行）──
+system/bin/audio
+system/bin/hulk
+system/bin/keyboard
+system/bin/line
+system/bin/runpo
+system/framework/oat/*/sm.art
+vendor/bin/wlanmux
+
+# ── 挖矿 / 远程控制类，需要时去掉前面的 # ──
+# system/bin/xmrig
+# system/bin/kdevtmpfsi
+# system/bin/kworkerds
