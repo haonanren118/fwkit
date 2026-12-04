@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "fwkit 固件处理接口",
-    "version": "0.01",
+    "version": "0.0.1",
     "description": "安卓电视盒子固件（rk / allwinner / amlogic / mstar / ext4 / sparse / erofs / super）识别、解包、目录编辑、APK 管理、build.prop 修改、规则清理与打包。只监听 127.0.0.1，本地调用，不需要授权。"
   },
   "servers": [ { "url": "http://127.0.0.1:8765" } ],
@@ -37,7 +37,7 @@
     "/pack": {
       "post": {
         "summary": "把目录打包成镜像",
-        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "out": { "type": "string", "description": "输出镜像路径" }, "chip": { "type": "string", "enum": ["raw", "rk", "aw", "aml"], "description": "缺省 raw（直接 ext4 镜像）" }, "sizeBytes": { "type": "integer" } } } } } },
+        "requestBody": { "content": { "application/json": { "schema": { "type": "object", "required": ["root"], "properties": { "root": { "type": "string" }, "out": { "type": "string", "description": "输出镜像路径" }, "chip": { "type": "string", "enum": ["raw", "rk", "aw", "aml"], "description": "缺省 raw（直接 ext4 镜像）" }, "sizeBytes": { "type": "integer" }, "datbr": { "type": "boolean", "description": "out 为 .zip 时把分区转成 *.new.dat.br" }, "sign": { "type": "boolean", "description": "out 为 .zip 时做 testkey 整包签名，默认 true" } } } } } },
         "responses": { "200": { "description": "打包结果" } }
       }
     },

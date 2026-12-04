@@ -1,26 +1,26 @@
 {
-  "version": "v0.01",
-  "notes": "新增：选择桌面APP（读 dev\\desktop、装进 system/app、自动清理其他桌面）",
+  "version": "v0.0.1",
+  "notes": "版本号统一为 v0.0.1；新增 修改固件 / 编辑配置 / testkey 整包签名",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "0ef8b9c2d80c833de429ece505ce91b16af0760a21973ba6ef5af866f0429e5f"
+      "sha256": "d8fdbfc077d58f469c4edd847688b75cc6c3de4805fe3859f069940b7ea9af78"
     },
     {
       "path": "fwkit-cli.exe",
       "url": "fwkit-cli.exe",
-      "sha256": "9bf8421958c30e33497eaa54d0be3bf68eb6d1f199be7a414890e7129258daea"
+      "sha256": "4f3bb30625d964f46f587da4c88d64c5b2fb09db98f04e758b20039b681b07ba"
     },
     {
       "path": "fwkitd.exe",
       "url": "fwkitd.exe",
-      "sha256": "d629ba9031f08eab3a9db2c90743f77a85255ab72b6b3cc8ecd30b4104e3bf9d"
+      "sha256": "367307ac7cb524b87e6a47954c468978d17917daa4b973b380c37f7d4eb8a097"
     },
     {
       "path": "fwkit.ps1",
       "url": "fwkit.ps1",
-      "sha256": "8720bc327bdb8d30f361527c9ac76c3da1c8a0dd099640507eb8c27c28d7bd34"
+      "sha256": "c1ea82e223497204d8db556c15e41ed50734c24df7440c2cdedad175c93cbea0"
     },
     {
       "path": "updater.ps1",
@@ -30,7 +30,7 @@
     {
       "path": "version.txt",
       "url": "version.txt",
-      "sha256": "090ee569e04dfde97426a626dedc75c59fd0cc1afb683b8feeb95f8a2cae8904"
+      "sha256": "ae5bcf31543244e0bc0b0a14a4374ae2f199eebe805de0ad58f20d36b5d5649b"
     },
     {
       "path": "fwkit.ico",
@@ -40,17 +40,22 @@
     {
       "path": "README.md",
       "url": "README.md",
-      "sha256": "d43ec72c6484561cdeb967c0c9050eb2cc401c6142c432888f583a5b9b3b25b3"
+      "sha256": "39ad1f65610be9f3c5b03f373d87dc0c045446d289848812ef4be209730cca8e"
     },
     {
       "path": "docs/API.md",
       "url": "docs/API.md",
-      "sha256": "011a669f4cad352ac44902a8cf2a090ce40e570dcec4e24d964e86f0f6e87195"
+      "sha256": "6acdcf6d3156bd1ad949efcc58d1b334f073d1fd989011e2b5d40f4572c0ff38"
     },
     {
       "path": "docs/openapi.json",
       "url": "docs/openapi.json",
-      "sha256": "09276c2bf22738129afa8a3b017f0c70798635a46dbc060c8f1b40d047c13699"
+      "sha256": "7c3489240359862a33a46c5c4530c8964da133a6ba08edc7b4b019bc221bbede"
+    },
+    {
+      "path": "testkey.pfx",
+      "url": "testkey.pfx",
+      "sha256": "0189f86e5c716d1fd51c1035605d6d14c8aaa546bebc1087fd19f67936c8e6dd"
     },
     {
       "path": "rules/文件规则.txt",

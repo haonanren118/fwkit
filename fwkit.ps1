@@ -56,6 +56,9 @@ param(
     # 仅 rules：不备份（默认备份）
     [switch]$NoBackup,
 
+    # 打包 zip 时把分区镜像转成 *.new.dat.br（体积更小，刷机端需支持）
+    [switch]$DatBr,
+
     # 仅 rules：跳过某一步（一键处理按勾选组合用）
     [switch]$SkipClean,
     [switch]$SkipAppend,
@@ -225,6 +228,7 @@ function Invoke-Pack {
     if (-not $Root) { throw '缺少 -Root（已解包目录）' }
     if (-not (Test-Path -LiteralPath $Root)) { throw "目录不存在：$Root" }
     if (-not $Out) { throw '缺少 -Out' }
+    if ($Out.ToLowerInvariant().EndsWith('.zip')) { Invoke-PackZip -Root $Root -Out $Out; return }
 
     if (-not $Chip) {
         # 按目录里的特征自动判断
@@ -271,6 +275,106 @@ function Invoke-Pack {
     else { Bad '未生成输出文件，检查上面的工具输出' }
 }
 
+# ────────────────────────────── 打成 OTA zip ──────────────────────────────
+# 目录里的分区目录（system/vendor/…）先打成 img，再按需转 *.new.dat.br，
+# 最后连同 _ota\META-INF 一起压成 zip（签名由界面/接口在打包完成后追加）
+function Invoke-PackZip {
+    param([string]$Root, [string]$Out)
+
+    Head '重新打包 zip'
+    $stage = Join-Path $env:TEMP ('fwkit_zip_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+    New-Item -ItemType Directory -Path $stage -Force | Out-Null
+
+    $names = @('system', 'system_ext', 'vendor', 'product', 'odm', 'boot', 'recovery', 'vendor_boot')
+    $made = @()
+    foreach ($n in $names) {
+        $img = Join-Path $Root ($n + '.img')
+        $dir = Join-Path $Root $n
+        if (Test-Path -LiteralPath $img -PathType Leaf) {
+            Copy-Item -LiteralPath $img -Destination (Join-Path $stage ($n + '.img')) -Force
+            $made += $n
+            Say "  = $n.img（沿用已有镜像）" DarkGray
+            continue
+        }
+        if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+
+        # 目录 → img：大小按内容算，4K 对齐，留 20% 余量
+        $bytes = 0
+        Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $bytes += $_.Length }
+        $len = [long]([math]::Ceiling(($bytes * 1.2 + 32MB) / 4096) * 4096)
+        $target = Join-Path $stage ($n + '.img')
+        Say "  + $n 目录 → $n.img（$([math]::Round($len / 1MB, 1)) MB）" DarkGray
+        $mkArgs = @('-l', "$len", '-b', '4096')
+        $fc = Get-ChildItem -LiteralPath $dir -Filter 'file_contexts' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        $fs = Get-ChildItem -LiteralPath $dir -Filter 'fs_config' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($fc) { $mkArgs += @('-S', $fc.FullName) }
+        if ($fs) { $mkArgs += @('-C', $fs.FullName) }
+        $mkArgs += @('-a', "/$n", $target, $dir)
+        $r = Invoke-Tool 'make_ext4fs.exe' $mkArgs
+        if (-not (Test-Path -LiteralPath $target)) { Bad "$n 打包失败"; Say $r.Output; continue }
+        $made += $n
+    }
+
+    if ($made.Count -eq 0) { throw "目录里没有可打包的分区（既没有 *.img，也没有 system/vendor 等目录）：$Root" }
+    Say "分区：$($made -join ', ')" Gray
+
+    # 可选：转 new.dat.br
+    $datParts = @()
+    if ($DatBr) {
+        foreach ($n in $made) {
+            if ($n -notin @('system', 'vendor', 'product', 'system_ext', 'odm')) { continue }
+            $img = Join-Path $stage ($n + '.img')
+            $sd = Join-Path $stage ('sdat_' + $n)
+            New-Item -ItemType Directory -Path $sd -Force | Out-Null
+            $r = Invoke-Tool 'img2sdat.exe' @($img, '-o', $sd, '-v', '4', '-p', $n)
+            $dat = Join-Path $sd ($n + '.new.dat')
+            if (-not (Test-Path -LiteralPath $dat)) { Warn "$n.img 转 dat 失败，保留原 img"; Say $r.Output; continue }
+            Say "  $n.img → $n.new.dat.br" DarkGray
+            $r2 = Invoke-Tool 'brotli.exe' @('-q', '9', '-f', '-o', (Join-Path $stage ($n + '.new.dat.br')), $dat)
+            if (-not (Test-Path -LiteralPath (Join-Path $stage ($n + '.new.dat.br')))) { Warn "brotli 压缩失败：$n"; Say $r2.Output; continue }
+            Copy-Item -LiteralPath (Join-Path $sd ($n + '.transfer.list')) -Destination (Join-Path $stage ($n + '.transfer.list')) -Force
+            Remove-Item -LiteralPath $img -Force
+            $datParts += $n
+        }
+    }
+
+    # META-INF：优先用 _ota 里现成的，没有就生成 updater-script
+    $meta = Join-Path $stage 'META-INF\com\google\android'
+    New-Item -ItemType Directory -Path $meta -Force | Out-Null
+    $otaSrc = Join-Path $Root '_ota'
+    if (Test-Path -LiteralPath $otaSrc -PathType Container) {
+        Copy-Item -LiteralPath (Join-Path $otaSrc '*') -Destination $stage -Recurse -Force
+        Say 'META-INF 取自 _ota 目录' DarkGray
+    } else {
+        Say '按当前内容打包 updater-script（打包阶段不修改）' DarkGray
+        $sb = New-Object System.Text.StringBuilder
+        [void]$sb.AppendLine('# 由 fwkit 按当前分区自动生成')
+        [void]$sb.AppendLine('ui_print("fwkit package");')
+        [void]$sb.AppendLine('show_progress(0.1, 0);')
+        foreach ($n in $made) {
+            if ($datParts -contains $n) {
+                [void]$sb.AppendLine("block_image_update(`"/dev/block/by-name/$n`", package_extract_file(`"$n.transfer.list`"), `"$n.new.dat.br`", `"$n.patch.dat`");")
+            } else {
+                [void]$sb.AppendLine("package_extract_file(`"$n.img`", `"/dev/block/by-name/$n`");")
+            }
+        }
+        [void]$sb.AppendLine('show_progress(1, 0);')
+        [void]$sb.AppendLine('ui_print("done");')
+        $enc = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText((Join-Path $meta 'updater-script'), $sb.ToString(), $enc)
+        if (-not (Test-Path -LiteralPath (Join-Path $meta 'update-binary'))) {
+            Warn '没找到 update-binary（把原固件里的 META-INF 放进 <解包目录>\_ota 即可带上）'
+        }
+    }
+
+    if (Test-Path -LiteralPath $Out) { Remove-Item -LiteralPath $Out -Force }
+    $sevenZip = Get-Tool '7z.exe'
+    $r3 = Invoke-Tool '7z.exe' @('a', '-tzip', '-mx=5', '-y', $Out, (Join-Path $stage '*'))
+    if (-not (Test-Path -LiteralPath $Out)) { Bad '压缩失败'; Say $r3.Output; return }
+    Say "生成：$Out（$([math]::Round((Get-Item -LiteralPath $Out).Length / 1MB, 1)) MB）" Green
+
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}
 # ────────────────────────────── 规则引擎 ──────────────────────────────
 function Read-RuleFile {
     param([string]$Path)

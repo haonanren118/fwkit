@@ -89,6 +89,12 @@ curl -X POST http://127.0.0.1:8765/pack -H "Content-Type: application/json" \
   -d '{"root":"D:\\fw\\box.img.dump","out":"D:\\fw\\box_new.img","chip":"raw"}'
 ```
 
+`out` 以 `.zip` 结尾时走整包流程：分区目录自动打成 img（可选 `"datbr":true` 转 `*.new.dat.br`），生成 updater-script，压成 zip，再自动做 testkey 整包签名（`"sign":false` 可关）。返回里 `sign` 字段就是签名结果：
+
+```json
+{"ok":true,"out":"D:\\fw\\box_new.zip","sign":"ok","signedSizeBytes":35739}
+```
+
 ## 长任务：/jobs
 
 解包、打包、跑规则可能要几分钟，HTTP 会超时，用任务队列：先提交拿 `jobId`，再轮询。
