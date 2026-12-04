@@ -1,72 +1,74 @@
 {
-  "version": "v0.0.1",
-  "notes": "去掉检查原包按钮，改为解包时自动检查原包与解包目录",
-  "files": [
-    {
-      "path": "fwkit.exe",
-      "url": "fwkit.exe",
-      "sha256": "03ea5f1066702fc09095f27b1cddfe796b3a0fd75885f429cfe10a92b118483f"
-    },
-    {
-      "path": "fwkit-cli.exe",
-      "url": "fwkit-cli.exe",
-      "sha256": "d4a0f73bfce5319d53fbe20ebddf44035086d1acf6217a8b5efa888ce3dd88ae"
-    },
-    {
-      "path": "fwkitd.exe",
-      "url": "fwkitd.exe",
-      "sha256": "77b45e35639b15416548d9d06dfbd1d5699266f917903ce938b93f3c0c699c88"
-    },
-    {
-      "path": "fwkit.ps1",
-      "url": "fwkit.ps1",
-      "sha256": "f3ae2e6142500a202f0a6a2f90305de8ab323147d2c8c4ef1c6bc7e5fc963555"
-    },
-    {
-      "path": "updater.ps1",
-      "url": "updater.ps1",
-      "sha256": "e54ec6890c3d045488f303b36cce040405fd3f31471e449243bbbf0be40fad95"
-    },
-    {
-      "path": "version.txt",
-      "url": "version.txt",
-      "sha256": "ae5bcf31543244e0bc0b0a14a4374ae2f199eebe805de0ad58f20d36b5d5649b"
-    },
-    {
-      "path": "fwkit.ico",
-      "url": "fwkit.ico",
-      "sha256": "b261678ffac9a578070737de598140707bebbc15b8535ad8fac20ca214436989"
-    },
-    {
-      "path": "README.md",
-      "url": "README.md",
-      "sha256": "5fde60e03d7d31bb84f114316edcb418b631597cca18875da71078dad8d797bb"
-    },
-    {
-      "path": "docs/API.md",
-      "url": "docs/API.md",
-      "sha256": "6acdcf6d3156bd1ad949efcc58d1b334f073d1fd989011e2b5d40f4572c0ff38"
-    },
-    {
-      "path": "docs/openapi.json",
-      "url": "docs/openapi.json",
-      "sha256": "7c3489240359862a33a46c5c4530c8964da133a6ba08edc7b4b019bc221bbede"
-    },
-    {
-      "path": "testkey.pfx",
-      "url": "testkey.pfx",
-      "sha256": "0189f86e5c716d1fd51c1035605d6d14c8aaa546bebc1087fd19f67936c8e6dd"
-    },
-    {
-      "path": "rules/文件规则.txt",
-      "url": "rules/文件规则.txt",
-      "sha256": "48a0a3515ad9d8882d8092edcc7c0860fb140e67f735d85be80cf7a95bd46e5c"
-    },
-    {
-      "path": "rules/服务规则.txt",
-      "url": "rules/服务规则.txt",
-      "sha256": "bd84e46ecd5ee555a0b285a9ee721813f3c62a9f12bb2cfa2e9e442a9abcab1f"
-    }
-  ],
-  "delete": []
+    "version":  "v0.0.1",
+    "notes":  "修：旧版晶晨烧录包识别与解包；检查原包改为按分区条目名判定，不再误报；1 GB 镜像检查约 15 秒",
+    "files":  [
+                  {
+                      "path":  "fwkit.exe",
+                      "url":  "fwkit.exe",
+                      "sha256":  "ac212bf3e1492cc2799c4bbd0cb518e20a118eec6fce6a24b1345352b04d39c9"
+                  },
+                  {
+                      "path":  "fwkit-cli.exe",
+                      "url":  "fwkit-cli.exe",
+                      "sha256":  "cfeaba1936b7f5d6da981186732efbfd2d677695d7463c41b8ce0419f19fe1a4"
+                  },
+                  {
+                      "path":  "fwkitd.exe",
+                      "url":  "fwkitd.exe",
+                      "sha256":  "eb3659a6e6531a6d989f3a56f809b494ad8be82315c47d3832d63316bae5e814"
+                  },
+                  {
+                      "path":  "fwkit.ps1",
+                      "url":  "fwkit.ps1",
+                      "sha256":  "59fc5d4538d416f7360f10716ff23e1ba00334946f77c2d1a84e076f36617036"
+                  },
+                  {
+                      "path":  "updater.ps1",
+                      "url":  "updater.ps1",
+                      "sha256":  "e54ec6890c3d045488f303b36cce040405fd3f31471e449243bbbf0be40fad95"
+                  },
+                  {
+                      "path":  "version.txt",
+                      "url":  "version.txt",
+                      "sha256":  "ae5bcf31543244e0bc0b0a14a4374ae2f199eebe805de0ad58f20d36b5d5649b"
+                  },
+                  {
+                      "path":  "fwkit.ico",
+                      "url":  "fwkit.ico",
+                      "sha256":  "b261678ffac9a578070737de598140707bebbc15b8535ad8fac20ca214436989"
+                  },
+                  {
+                      "path":  "README.md",
+                      "url":  "README.md",
+                      "sha256":  "9d5fb6f526704cd31e21b6d46f7bdb7b516b25fa688d728312c375c0c6b65efb"
+                  },
+                  {
+                      "path":  "docs/API.md",
+                      "url":  "docs/API.md",
+                      "sha256":  "6acdcf6d3156bd1ad949efcc58d1b334f073d1fd989011e2b5d40f4572c0ff38"
+                  },
+                  {
+                      "path":  "docs/openapi.json",
+                      "url":  "docs/openapi.json",
+                      "sha256":  "cb73e56d4518dc59233f7bdc274de7c8ac13c14f6cdfa87e82834a736d9a329a"
+                  },
+                  {
+                      "path":  "testkey.pfx",
+                      "url":  "testkey.pfx",
+                      "sha256":  "0189f86e5c716d1fd51c1035605d6d14c8aaa546bebc1087fd19f67936c8e6dd"
+                  },
+                  {
+                      "path":  "rules/文件规则.txt",
+                      "url":  "rules/文件规则.txt",
+                      "sha256":  "48a0a3515ad9d8882d8092edcc7c0860fb140e67f735d85be80cf7a95bd46e5c"
+                  },
+                  {
+                      "path":  "rules/服务规则.txt",
+                      "url":  "rules/服务规则.txt",
+                      "sha256":  "bd84e46ecd5ee555a0b285a9ee721813f3c62a9f12bb2cfa2e9e442a9abcab1f"
+                  }
+              ],
+    "delete":  [
+
+               ]
 }

@@ -34,10 +34,20 @@
 | 编辑配置 | 打包方式（raw/rk/aw/aml）、打包后是否 testkey 签名、一键处理是否默认备份 |
 | 编辑build.prop | 找到目录里所有 build.prop，选一个改，保存前自动留 `build.prop.bak` |
 | 一键处理 | 弹出任务列表，勾选后按「规则处理 → 打包」串起来跑 |
+| 去除PCDN | 把命中的 pcdn 条目清掉（默认先备份），init 脚本里的引用一并注释 |
 | 更多选项▾ | 识别固件 / 规则预览 / 打开程序·规则·备份目录 / 关于 |
 | 日志清屏 | 清空日志区 |
 
 日志按 `[时:分:秒]` 逐行打时间戳，标题行蓝色、删除项褐色、追加项绿色、报错红色。
+
+## PCDN 检查与去除
+
+固件里只要出现 `pcdn` 字样（文件或目录名），就算命中，不看大小写。
+
+- **自动检查，不用点按钮**：拖进固件、点「解包镜像」时，先查原包（能列目录的格式直接比对条目名），解完再查一遍目录，两次结果都写进日志；打包前还会再撞一次，没清干净就中止、不产出镜像。命令行 `fwkit-cli.exe check <固件|目录>`、接口 `POST /check` 保留，给智能体调用。
+- **去除PCDN（手动单步）**：把命中的条目（父目录也命中就只处理最外层）整块挪到 `_backup\<时间戳>\PCDN清理\`，同时把 `*.rc` 里引用 pcdn 的行前面加 `# [fwkit] ` 注释掉，避免开机卡在起不来的服务上。日志汇总「删除 N 项 / 失败 N 项 / 注释 rc 引用 N 处」。一键处理里也有同一步（勾「清理 PCDN 文件」）。
+- **打包拦截**：命中就中止、不产出镜像，日志列路径。确实是原厂自带、必须保留的，把路径片段写进 `rules\pcdn_allow.txt`（一行一个，`#` 注释）才放行。
+- **内容基线**：解包时自动记一份文件清单（存在 `%LOCALAPPDATA%\fwkit\baseline`），打包时对比并打印「新增 / 改动 / 删除」数量与新增文件名，多出东西一眼能看见。
 
 ## 改固件的四种方式
 
@@ -61,13 +71,14 @@
 
 点「一键处理」会弹出任务列表，逐项勾：
 
+- 清理 PCDN 文件（含 init 脚本里的引用）
 - 清理文件（读 `文件规则.txt` 的 `[清理]`）
 - 追加文件 / 补 `fs_config`、`file_contexts` 权限
 - 清理 / 添加 service（读 `服务规则.txt`）
 - 处理前备份原镜像（复制到 `_backup_image\时间戳\`）
 - 处理完成后自动打包镜像（输出名可在弹窗里改，默认 `<镜像名>_repacked_<时间>.img`）
 
-确定后按顺序执行：规则处理 → 打包，全程日志可见；删除的文件进 `<解包目录>\_backup\时间戳\`，镜像进 `_backup_image\`，都能原样拿回来。
+确定后按顺序执行：去除 PCDN → 规则处理 → 打包，全程日志可见；删除的文件进 `<解包目录>\_backup\时间戳\`，镜像进 `_backup_image\`，都能原样拿回来。
 
 ## 规则文件
 
@@ -155,7 +166,7 @@ fwkit.exe -Action pack   -Root  D:\box\unpack -Out D:\box\new.img
 | sparse 稀疏镜像 | `3A FF 26 ED`（两种字节序都认） | `simg2img` 转 raw 再解 / `img2simg` 回包 |
 | erofs 镜像 | offset 1024 处 `E2 E1 F5 E0` | `extract.erofs` 解 / `mkfs.erofs` 回包 |
 | super 动态分区 | 头部含 `lpmake` | `lpunpack` 拆分区 |
-| 晶晨 Amlogic 烧录包 | `AML` 前缀 | `AmlImagePack` 解 / 回包（驱动 `aml_sdc_burn.ini`） |
+| 晶晨 Amlogic 烧录包 | `AML` 前缀，或头部带 `0x27B51956` 魔数（旧版分段包） | `AmlImagePack` 解 / 回包（驱动 `aml_sdc_burn.ini` 或 `image.cfg`） |
 | 全志 Allwinner 线刷包 | `IMAGEWTY` | 7z 解 / `imgRePacker` 回包 |
 | 瑞芯微 RKFW / RKAF | `RKFW` / `RKAF` 前缀 | `AFPTool` + `RKImageMaker` 解 / 回包 |
 | 晨星 MStar | `MStar` / `MBOOT` 前缀 | 按内部镜像逐个处理 |
@@ -208,6 +219,8 @@ fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwk
   打包支持输出 `.zip`（整包，可选 `*.new.dat.br`）并自动做 testkey 整包签名；界面按「镜像路径 / 解包目录 + 两行按钮 + 带时间戳日志」的布局；
   路径栏改成会记忆历史的下拉框；规则预览与执行汇总分开统计；命令行支持 `fwkit-cli.exe info <固件>` 简写；
   新增 `fwkitd.exe` 本地接口与 `docs\API.md`；新增热更新（`version.txt` + `update.url` + `updater.ps1`）。
+  同一版后续修正：脚本改存 UTF-8 BOM（修 Windows PowerShell 5.1 下的解析乱码）；关于对话框不再显示程序目录；新增 PCDN 检查原包（`check`）、一键去除（`purge`）、打包拦截与内容基线对比。
+  再修正：检查原包改成解包时自动跑（界面不再单设按钮）；判定改为「能列条目名就按条目名」，晶晨分段包先拆开再逐个分区查（sparse 分区自动转 raw 再列），字节搜索只作参考，避免把加密/压缩内容里的随机字符串误报成 PCDN；旧版晶晨烧录包（`0x27B51956`）能正确识别与解包，1 GB 级镜像识别加检查合计约 15 秒。
 
 ## 重新编译
 
@@ -225,7 +238,7 @@ $csc = "$env:TEMP\roslyn\tasks\net472\csc.exe"
 
 # 本地接口服务
 & $csc /langversion:latest /target:exe /optimize+ /win32icon:fwkit.ico `
-  /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Security.dll `
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Security.dll `
   /out:fwkitd.exe FwkitDaemon.cs ZipSigner.cs UpdateCore.cs
 
 # 命令行版（内嵌 fwkit.ps1）

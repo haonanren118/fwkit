@@ -137,6 +137,10 @@ function Get-ImageFormat {
     if ($ascii.StartsWith('RKFW')) { return 'rkfw' }
     if ($ascii.StartsWith('IMAGEWTY')) { return 'allwinner' }
     if ($ascii.StartsWith('AML')) { return 'amlogic' }
+    # 晶晨旧版烧录包：头部 4 字节 CRC + 版本号，随后是 0x27B51956 魔数（每段还是 USB / DDR / UBOOT 这类名字）
+    if (((B 8) -eq 0x56 -and (B 9) -eq 0x19 -and (B 10) -eq 0xB5 -and (B 11) -eq 0x27) -or
+        ((B 4) -eq 0x56 -and (B 5) -eq 0x19 -and (B 6) -eq 0xB5 -and (B 7) -eq 0x27) -or
+        ((B 0) -eq 0x56 -and (B 1) -eq 0x19 -and (B 2) -eq 0xB5 -and (B 3) -eq 0x27)) { return 'amlogic' }
     if ($ascii.StartsWith('MStar') -or $ascii.StartsWith('MBOOT')) { return 'mstar' }
     if (((B 0) -eq 0x3A -and (B 1) -eq 0xFF -and (B 2) -eq 0x26 -and (B 3) -eq 0xED) -or
         ((B 0) -eq 0xED -and (B 1) -eq 0x26 -and (B 2) -eq 0xFF -and (B 3) -eq 0x3A)) { return 'sparse' }
@@ -159,6 +163,7 @@ function Invoke-Unpack {
 
     $fmt = Get-ImageFormat $Image
     Head "解包 $([System.IO.Path]::GetFileName($Image))（识别为 $fmt）"
+    if ($fmt -eq 'unknown') { Show-Signature $Image }
     # 先查原包有没有被塞 PCDN（能列目录就直接看条目，不用等解包完）
     Invoke-Check -Target $Image
 
@@ -197,8 +202,14 @@ function Invoke-Unpack {
             Say "全志固件已解到镜像同目录下的同名文件夹。" DarkGray
         }
         'amlogic' {
+            Say '  用 AmlImagePack 拆包（1 GB 级大约 20 秒，别急着关）…' DarkGray
             $r = Invoke-Tool 'AmlImagePack.exe' @('-d', $Image, $Out)
             Say $r.Output
+            $parts = @(Get-ChildItem -LiteralPath $Out -File -Force -ErrorAction SilentlyContinue | Sort-Object Length -Descending)
+            if ($parts.Count -gt 0) {
+                Say ("`n  解出 {0} 个条目：" -f $parts.Count) DarkGray
+                foreach ($p in $parts) { if ($p.Length -lt 1MB) { Say ("    {0,-24} {1} KB" -f $p.Name, [math]::Round($p.Length / 1KB, 0)) DarkGray } else { Say ("    {0,-24} {1} MB" -f $p.Name, [math]::Round($p.Length / 1MB, 1)) DarkGray } }
+            }
         }
         'mstar' {
             Warn '晨星镜像需要 MStarBinTool-GUI（包里 MStarBinTool-GUI 目录），本脚本只做转交说明。'
@@ -244,6 +255,7 @@ function Invoke-Pack {
     if (-not $Chip) {
         # 按目录里的特征自动判断
         if (Test-Path -LiteralPath (Join-Path $Root 'package-file')) { $Chip = 'rk' }
+        elseif (Test-Path -LiteralPath (Join-Path $Root 'image.cfg') -and @(Get-ChildItem -LiteralPath $Root -Filter '*.PARTITION' -File -ErrorAction SilentlyContinue).Count -gt 0) { $Chip = 'aml' }
         elseif (Test-Path -LiteralPath (Join-Path $Root 'image.cfg')) { $Chip = 'aw' }
         elseif (Test-Path -LiteralPath (Join-Path $Root 'aml_sdc_burn.ini')) { $Chip = 'aml' }
         else { $Chip = 'raw' }
@@ -262,8 +274,18 @@ function Invoke-Pack {
             Say $r.Output
         }
         'aml' {
+            # 新版：目录里带 image.cfg + *.PARTITION，直接按配置回包
+            $cfg = Join-Path $Root 'image.cfg'
+            if (Test-Path -LiteralPath $cfg) {
+                $back = (Get-Location).Path
+                Push-Location -LiteralPath $Root
+                try { $r = Invoke-Tool 'AmlImagePack.exe' @('-r', 'image.cfg', '.', $Out) }
+                finally { Pop-Location }
+                Say $r.Output
+                return
+            }
             $ini = Get-ChildItem -LiteralPath $Root -Filter '*.ini' -File | Select-Object -First 1
-            if (-not $ini) { throw '晶晨打包需要 aml_sdc_burn.ini、aml_sdc_burn.UBOOT 等文件，目录里没找到' }
+            if (-not $ini) { throw '晶晨打包需要 image.cfg 或 aml_sdc_burn.ini，目录里没找到' }
             $r = Invoke-Tool 'AmlImagePack.exe' @('-r', $ini.Name, '.', $Out)
             Say $r.Output
         }
@@ -386,26 +408,48 @@ function Find-PcdnInFile {
     $offs = @()
     $fs = [System.IO.File]::OpenRead($Path)
     try {
-        $buf = New-Object byte[] (4MB)
+        $total = $fs.Length
+        $buf = New-Object byte[] (8MB)
         $carry = ''
         $chunkStart = [long]0
+        $nextReport = [long]268435456
         while ($true) {
             $read = $fs.Read($buf, 0, $buf.Length)
             if ($read -le 0) { break }
             $carryLen = $carry.Length
-            $s = $carry + [System.Text.Encoding]::ASCII.GetString($buf, 0, $read).ToLowerInvariant()
+            # 不整体转小写（1 GB 级镜像上会慢得离谱），用不区分大小写的 IndexOf
+            $s = $carry + [System.Text.Encoding]::ASCII.GetString($buf, 0, $read)
             $sStart = $chunkStart - $carryLen
-            $i = $s.IndexOf('pcdn')
+            $i = $s.IndexOf('pcdn', [System.StringComparison]::OrdinalIgnoreCase)
             while ($i -ge 0) {
                 $hits++
                 if ($offs.Count -lt 5) { $offs += ($sStart + $i) }
-                $i = $s.IndexOf('pcdn', $i + 1)
+                $i = $s.IndexOf('pcdn', $i + 1, [System.StringComparison]::OrdinalIgnoreCase)
             }
             $chunkStart += $read
             $carry = if ($s.Length -gt 3) { $s.Substring($s.Length - 3) } else { $s }
+            if ($chunkStart -ge $nextReport -and $chunkStart -lt $total) {
+                Say ("  扫描 {0} / {1} MB…" -f [int]($chunkStart / 1MB), [int]($total / 1MB)) DarkGray
+                $nextReport += 268435456
+            }
         }
     } finally { $fs.Dispose() }
     return @{ Hits = $hits; Offsets = $offs }
+}
+
+function Show-Signature {
+    param([string]$Path)
+    try {
+        $fs = [System.IO.File]::OpenRead($Path)
+        try {
+            $b = New-Object byte[] 32
+            $n = $fs.Read($b, 0, 32)
+        } finally { $fs.Dispose() }
+        $hex = ($b[0..($n - 1)] | ForEach-Object { $_.ToString('x2') }) -join ' '
+        $asc = -join ($b[0..($n - 1)] | ForEach-Object { if ($_ -ge 32 -and $_ -lt 127) { [char]$_ } else { '.' } })
+        Say ("  首 {0} 字节：{1}" -f $n, $hex) DarkGray
+        Say ("  ASCII      ：{0}" -f $asc) DarkGray
+    } catch { }
 }
 
 function Find-PcdnInArchive {
@@ -427,6 +471,39 @@ function Find-PcdnInArchive {
     return @{ Ok = $true; Names = $names }
 }
 
+function Find-PcdnInImageFile {
+    param([string]$Path)
+    # 单个分区镜像：稀疏镜像先转 raw，再让 7z 按条目名列；链式返回 @{Ok;Names}
+    $tmp = $null
+    try {
+        $fmt = Get-ImageFormat $Path
+        if ($fmt -eq 'sparse') {
+            $tmp = Join-Path $env:TEMP ('fwkit_raw_' + [Guid]::NewGuid().ToString('N').Substring(0, 8) + '.img')
+            $r = Invoke-Tool 'simg2img.exe' @($Path, $tmp)
+            if ($r.ExitCode -ne 0) { return @{ Ok = $false; Names = @() } }
+            return (Find-PcdnInArchive $tmp)
+        }
+        return (Find-PcdnInArchive $Path)
+    } finally {
+        if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Find-PcdnInTree {
+    param([string]$RootPath)
+    # 解包目录：先看文件/目录名，再把顶层分区镜像（*.PARTITION / *.img / *.bin）拆开看条目
+    $hits = @(Find-PcdnItems $RootPath)
+    $parts = @(Get-ChildItem -LiteralPath $RootPath -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Length -gt 4MB -and ($_.Extension -match '^\.(PARTITION|img|bin)$') })
+    foreach ($p in $parts) {
+        $r = Find-PcdnInImageFile $p.FullName
+        if ($r.Ok -and @($r.Names).Count -gt 0) {
+            foreach ($n in @($r.Names)) { $hits += ($p.Name + '!' + $n) }
+        }
+    }
+    return $hits
+}
+
 function Invoke-Check {
     param([string]$Target)
     if (-not $Target) { $Target = if ($Root) { $Root } else { $Image } }
@@ -434,7 +511,7 @@ function Invoke-Check {
 
     if (Test-Path -LiteralPath $Target -PathType Container) {
         Head "检查原包 $([System.IO.Path]::GetFileName($Target.TrimEnd('\')))（PCDN）"
-        $hits = @(Find-PcdnItems $Target)
+        $hits = @(Find-PcdnInTree $Target)
         if ($hits.Count -eq 0) { Say '干净：没有 pcdn 相关条目' Green; return }
         Bad "发现 $($hits.Count) 个 pcdn 相关条目："
         foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
@@ -448,6 +525,27 @@ function Invoke-Check {
     $fmt = Get-ImageFormat $Target
     Head "检查原包 $($info.Name)（PCDN）"
     Say ("  格式：{0}，体积 {1} MB" -f $fmt, [math]::Round($info.Length / 1MB, 1)) DarkGray
+    if ($fmt -eq 'unknown') { Show-Signature $Target }
+
+    # 晶晨烧录包：外层是分段容器，字节搜索只会撞到无关字符串，改成拆开按分区看条目名
+    if ($fmt -eq 'amlogic') {
+        $tmp = Join-Path $env:TEMP ('fwkit_aml_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+        try {
+            Say '  拆开烧录包看分区条目…' DarkGray
+            New-Item -ItemType Directory -Path $tmp -Force | Out-Null
+            $r = Invoke-Tool 'AmlImagePack.exe' @('-d', $Target, $tmp)
+            if ($r.ExitCode -ne 0) { Warn '烧录包拆不开，无法按条目名检查；解包后再检查一次最准。'; return }
+            $hits = @(Find-PcdnInTree $tmp)
+            if ($hits.Count -eq 0) { Say '结论：干净，各分区里都没有 pcdn 条目' Green; return }
+            Bad "原包里命中 $($hits.Count) 个 pcdn 条目："
+            foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
+            if ($hits.Count -gt 20) { Bad "  …另有 $($hits.Count - 20) 个" }
+            Say '结论：原包里已经带 PCDN，直接打包会被拦下；先点「去除PCDN」再打包。' Yellow
+            return
+        } finally {
+            if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }
 
     # 一、能列目录就直接看条目名（最准，不用解包）
     $scan = Find-PcdnInArchive $Target
@@ -471,9 +569,9 @@ function Invoke-Check {
         Say '结论：干净，原包里没有 pcdn 条目，字节里也没有 pcdn 字样' Green
         return
     }
-    Bad "字节里命中 $($r.Hits) 处 pcdn 字样"
+    Bad "字节里出现 $($r.Hits) 处 pcdn 字样"
     foreach ($o in $r.Offsets) { Bad ("  偏移 0x{0:x}" -f $o) }
-    Say '结论：可疑（可能藏在嵌套镜像里，也可能只是无关字符串）；解包后再点一次「检查原包」最准。' Yellow
+    Say '仅作参考：加密或压缩过的内容里也会撞到这类随机字符串；解包后会按条目名再复查一次。' Yellow
 }
 
 function Invoke-Purge {
@@ -482,7 +580,15 @@ function Invoke-Purge {
     Say ("  目录：{0}" -f $Root) DarkGray
 
     $hits = @(Find-PcdnItems $Root)
-    if ($hits.Count -eq 0) { Say '这个目录里没有 pcdn 相关条目，不用清理' Green; return }
+    if ($hits.Count -eq 0) {
+        # 目录名干净，但 pcdn 可能藏在分区镜像里（晶晨/瑞芯微这类分段包）
+        $deep = @(Find-PcdnInTree $Root | Where-Object { $_.Contains('!') })
+        if ($deep.Count -eq 0) { Say '这个目录里没有 pcdn 相关条目，不用清理' Green; return }
+        Bad "分区镜像内部命中 $($deep.Count) 个 pcdn 条目："
+        foreach ($d in ($deep | Select-Object -First 10)) { Bad "  $d" }
+        Say '这些条目在分区镜像内部，本工具不会去重建 ext4 分区；请先对命中的分区单独解包（如 system.PARTITION）再处理。' Yellow
+        throw '清理中止：pcdn 在分区镜像内部，需要先解出分区文件系统。'
+    }
 
     # 命中项若父目录也命中，只处理最外层，避免重复搬移
     $tops = @()
