@@ -26,7 +26,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('info', 'unpack', 'pack', 'rules')]
+    [ValidateSet('info', 'unpack', 'pack', 'rules', 'check', 'purge')]
     [string]$Action = 'info',
 
     # 固件镜像（info / unpack / pack 用）
@@ -210,6 +210,8 @@ function Invoke-Unpack {
             } else { throw "无法识别的格式，且找不到 7z.exe" }
         }
     }
+    Invoke-Check -Target $Out
+    try { Write-Baseline $Out } catch { Warn "记录基线失败：$($_.Exception.Message)" }
     Say "`n完成：$Out" Green
 }
 
@@ -235,6 +237,7 @@ function Invoke-Pack {
     if (-not (Test-Path -LiteralPath $Root)) { throw "目录不存在：$Root" }
     if (-not $Out) { throw '缺少 -Out' }
     if ($Out.ToLowerInvariant().EndsWith('.zip')) { Invoke-PackZip -Root $Root -Out $Out; return }
+    Assert-NoPcdn $Root
 
     if (-not $Chip) {
         # 按目录里的特征自动判断
@@ -281,6 +284,264 @@ function Invoke-Pack {
     else { Bad '未生成输出文件，检查上面的工具输出' }
 }
 
+# ────────────────────────────── PCDN 防置入 ──────────────────────────────
+# 固件里凡是出现 pcdn 字样的文件 / 目录，一律拒绝打包，避免跑分类程序被带进固件。
+# 放行：把路径片段写进 rules\pcdn_allow.txt（一行一个，支持 # 注释）。
+
+function Get-PcdnAllow {
+    $list = @()
+    $f = Join-Path $RulesDir 'pcdn_allow.txt'
+    if (Test-Path -LiteralPath $f) {
+        foreach ($line in (Get-Content -LiteralPath $f -Encoding UTF8)) {
+            $t = "$line".Trim()
+            if ($t -and -not $t.StartsWith('#')) { $list += $t.ToLowerInvariant() }
+        }
+    }
+    return $list
+}
+
+function Find-PcdnItems {
+    param([string]$RootPath)
+    $allow = @(Get-PcdnAllow)
+    $hits = @()
+    $items = @(Get-ChildItem -LiteralPath $RootPath -Recurse -Force -ErrorAction SilentlyContinue)
+    foreach ($it in $items) {
+        if (-not $it.FullName.StartsWith($RootPath)) { continue }
+        $rel = $it.FullName.Substring($RootPath.Length).TrimStart('\')
+        if ($rel -eq '') { continue }
+        if ($rel -like '_backup*') { continue }
+        $low = $rel.ToLowerInvariant()
+        if (-not $low.Contains('pcdn')) { continue }
+        $ok = $false
+        foreach ($a in $allow) { if ($a -and $low.Contains($a)) { $ok = $true; break } }
+        if (-not $ok) { $hits += $rel }
+    }
+    return $hits
+}
+
+function Assert-NoPcdn {
+    param([string]$RootPath)
+    $hits = @(Find-PcdnItems $RootPath)
+    if ($hits.Count -eq 0) { Say '纯净检查：没有发现 pcdn 相关条目' DarkGray; return }
+    Bad "检测到 $($hits.Count) 个 pcdn 相关条目，已阻止打包："
+    foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
+    if ($hits.Count -gt 20) { Bad "  …另有 $($hits.Count - 20) 个" }
+    throw "打包已中止：目录里有 pcdn 相关文件。确实要保留的话，把对应路径片段写进 $RulesDir\pcdn_allow.txt 再打包。"
+}
+
+# ── 解包基线：记录解包时的文件清单，打包时对比，新增/改动一目了然 ──
+function Get-BaselineFile {
+    param([string]$RootPath)
+    $dir = Join-Path $env:LOCALAPPDATA 'fwkit\baseline'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $key = [System.IO.Path]::GetFullPath($RootPath).ToLowerInvariant()
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    $hash = [BitConverter]::ToString($md5.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))).Replace('-', '').ToLowerInvariant()
+    return (Join-Path $dir ($hash + '.txt'))
+}
+
+function Write-Baseline {
+    param([string]$RootPath)
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($f in @(Get-ChildItem -LiteralPath $RootPath -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+        if (-not $f.FullName.StartsWith($RootPath)) { continue }
+        $rel = $f.FullName.Substring($RootPath.Length).TrimStart('\')
+        $lines.Add($rel + '|' + $f.Length)
+    }
+    [System.IO.File]::WriteAllLines((Get-BaselineFile $RootPath), $lines.ToArray(), $script:Utf8NoBom)
+    Say "已记录解包基线：$($lines.Count) 个文件" DarkGray
+}
+
+function Show-BaselineDiff {
+    param([string]$RootPath)
+    $bf = Get-BaselineFile $RootPath
+    if (-not (Test-Path -LiteralPath $bf)) { Say '没有解包基线，跳过内容对比（下次解包会自动记录）' DarkGray; return }
+    $old = @{}
+    foreach ($line in (Get-Content -LiteralPath $bf -Encoding UTF8)) {
+        $i = $line.LastIndexOf('|')
+        if ($i -lt 1) { continue }
+        $old[$line.Substring(0, $i)] = $line.Substring($i + 1)
+    }
+    $new = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $RootPath -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+        if (-not $f.FullName.StartsWith($RootPath)) { continue }
+        $new[$f.FullName.Substring($RootPath.Length).TrimStart('\')] = "$($f.Length)"
+    }
+    $added = @(); $changed = @(); $gone = @()
+    foreach ($k in $new.Keys) {
+        if (-not $old.ContainsKey($k)) { $added += $k }
+        elseif ($old[$k] -ne $new[$k]) { $changed += $k }
+    }
+    foreach ($k in $old.Keys) { if (-not $new.ContainsKey($k)) { $gone += $k } }
+    Say "对比解包基线：新增 $($added.Count) / 改动 $($changed.Count) / 删除 $($gone.Count)" Gray
+    foreach ($a in ($added | Sort-Object | Select-Object -First 10)) { Say "  + $a" Green }
+    if ($added.Count -gt 10) { Say "  …另有 $($added.Count - 10) 个新增" DarkGray }
+}
+
+function Find-PcdnInFile {
+    param([string]$Path)
+    $hits = 0
+    $offs = @()
+    $fs = [System.IO.File]::OpenRead($Path)
+    try {
+        $buf = New-Object byte[] (4MB)
+        $carry = ''
+        $chunkStart = [long]0
+        while ($true) {
+            $read = $fs.Read($buf, 0, $buf.Length)
+            if ($read -le 0) { break }
+            $carryLen = $carry.Length
+            $s = $carry + [System.Text.Encoding]::ASCII.GetString($buf, 0, $read).ToLowerInvariant()
+            $sStart = $chunkStart - $carryLen
+            $i = $s.IndexOf('pcdn')
+            while ($i -ge 0) {
+                $hits++
+                if ($offs.Count -lt 5) { $offs += ($sStart + $i) }
+                $i = $s.IndexOf('pcdn', $i + 1)
+            }
+            $chunkStart += $read
+            $carry = if ($s.Length -gt 3) { $s.Substring($s.Length - 3) } else { $s }
+        }
+    } finally { $fs.Dispose() }
+    return @{ Hits = $hits; Offsets = $offs }
+}
+
+function Find-PcdnInArchive {
+    param([string]$Path)
+    # 用 7z 直接列条目（ext4 / erofs / zip / tar 都能列）；列不了返回 Ok=$false
+    if (-not (Get-Tool '7z.exe')) { return @{ Ok = $false; Names = @() } }
+    $r = Invoke-Tool '7z.exe' @('l', '-ba', '-sccUTF-8', $Path)
+    if ($r.ExitCode -ne 0) { return @{ Ok = $false; Names = @() } }
+    $names = @()
+    foreach ($line in ("$($r.Output)" -split "`r?`n")) {
+        $t = $line.Trim()
+        if (-not $t) { continue }
+        if (-not $t.ToLowerInvariant().Contains('pcdn')) { continue }
+        # 形如：2026-12-04 21:00:00 D....            0            0  system\app\PcdnCore
+        $parts = @($t -split '\s{2,}')
+        $name = if ($parts.Count -ge 2) { $parts[$parts.Count - 1] } else { $t }
+        $names += $name
+    }
+    return @{ Ok = $true; Names = $names }
+}
+
+function Invoke-Check {
+    param([string]$Target)
+    if (-not $Target) { $Target = if ($Root) { $Root } else { $Image } }
+    if (-not $Target) { throw '缺少要检查的对象：用 -Image 指定固件，或用 -Root 指定已解包目录' }
+
+    if (Test-Path -LiteralPath $Target -PathType Container) {
+        Head "检查原包 $([System.IO.Path]::GetFileName($Target.TrimEnd('\')))（PCDN）"
+        $hits = @(Find-PcdnItems $Target)
+        if ($hits.Count -eq 0) { Say '干净：没有 pcdn 相关条目' Green; return }
+        Bad "发现 $($hits.Count) 个 pcdn 相关条目："
+        foreach ($h in ($hits | Select-Object -First 20)) { Bad "  $h" }
+        if ($hits.Count -gt 20) { Bad "  …另有 $($hits.Count - 20) 个" }
+        Say "这些条目在打包时会被拦下；如确认是原厂自带且必须保留，把路径写进 $RulesDir\pcdn_allow.txt" Yellow
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $Target -PathType Leaf)) { throw "找不到：$Target" }
+    $info = Get-Item -LiteralPath $Target
+    $fmt = Get-ImageFormat $Target
+    Head "检查原包 $($info.Name)（PCDN）"
+    Say ("  格式：{0}，体积 {1} MB" -f $fmt, [math]::Round($info.Length / 1MB, 1)) DarkGray
+
+    # 一、能列目录就直接看条目名（最准，不用解包）
+    $scan = Find-PcdnInArchive $Target
+    if (-not $scan.Ok) {
+        Say '  这个格式没法直接列目录，改用字节搜索' DarkGray
+        $names = @()
+    } else {
+        $names = @($scan.Names)
+    }
+    if ($names.Count -gt 0) {
+        Bad "原包里命中 $($names.Count) 个 pcdn 条目："
+        foreach ($n in ($names | Select-Object -First 20)) { Bad "  $n" }
+        if ($names.Count -gt 20) { Bad "  …另有 $($names.Count - 20) 个" }
+        Say '结论：原包里已经带 PCDN，直接打包会被拦下；先点「去除PCDN」再打包。' Yellow
+        return
+    }
+
+    # 二、字节兜底：嵌套镜像 / 压缩包里的名字也能撞上
+    $r = Find-PcdnInFile $Target
+    if ($r.Hits -eq 0) {
+        Say '结论：干净，原包里没有 pcdn 条目，字节里也没有 pcdn 字样' Green
+        return
+    }
+    Bad "字节里命中 $($r.Hits) 处 pcdn 字样"
+    foreach ($o in $r.Offsets) { Bad ("  偏移 0x{0:x}" -f $o) }
+    Say '结论：可疑（可能藏在嵌套镜像里，也可能只是无关字符串）；解包后再点一次「检查原包」最准。' Yellow
+}
+
+function Invoke-Purge {
+    if (-not $Root -or -not (Test-Path -LiteralPath $Root -PathType Container)) { throw '缺少有效的 -Root（已解包固件目录）' }
+    Head '一键去除 PCDN'
+    Say ("  目录：{0}" -f $Root) DarkGray
+
+    $hits = @(Find-PcdnItems $Root)
+    if ($hits.Count -eq 0) { Say '这个目录里没有 pcdn 相关条目，不用清理' Green; return }
+
+    # 命中项若父目录也命中，只处理最外层，避免重复搬移
+    $tops = @()
+    foreach ($h in ($hits | Sort-Object)) {
+        $covered = $false
+        foreach ($t in $tops) { if ($h -eq $t -or $h.StartsWith($t + '\')) { $covered = $true; break } }
+        if (-not $covered) { $tops += $h }
+    }
+    Say ("  命中 {0} 项，合并为 {1} 个外层条目" -f $hits.Count, $tops.Count)
+
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    $backup = Join-Path $Root ('_backup\' + $stamp + '\PCDN清理')
+    if (-not $NoBackup) { Say ("  备份到：{0}" -f $backup) DarkGray }
+
+    $done = 0
+    $fail = 0
+    foreach ($t in $tops) {
+        $src = Join-Path $Root $t
+        if (-not (Test-Path -LiteralPath $src)) { continue }
+        if ($NoBackup) {
+            Remove-Item -LiteralPath $src -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            $dst = Join-Path $backup $t
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Move-Item -LiteralPath $src -Destination $dst -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $src) { Bad "  删不掉（占用或只读）：$t"; $fail++ }
+        else { Say "  - $t" Red; $done++ }
+    }
+
+    # init 脚本里对 pcdn 的引用一并注释掉，免得起不来
+    $rcFixed = 0
+    $rcFiles = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Filter '*.rc' -Force -ErrorAction SilentlyContinue)
+    foreach ($f in $rcFiles) {
+        if ($f.FullName.ToLowerInvariant().Contains('_backup')) { continue }
+        $lines = [System.IO.File]::ReadAllLines($f.FullName)
+        $changed = $false
+        for ($i = 0; $i -lt $lines.Length; $i++) {
+            if ($lines[$i].ToLowerInvariant().Contains('pcdn') -and -not $lines[$i].TrimStart().StartsWith('#')) {
+                $lines[$i] = '# [fwkit] ' + $lines[$i]
+                $changed = $true
+            }
+        }
+        if (-not $changed) { continue }
+        if (-not $NoBackup) {
+            $rel = $f.FullName.Substring($Root.Length).TrimStart('\')
+            $dst = Join-Path $backup $rel
+            New-Item -ItemType Directory -Path (Split-Path -Parent $dst) -Force | Out-Null
+            Copy-Item -LiteralPath $f.FullName -Destination $dst -Force
+        }
+        [System.IO.File]::WriteAllLines($f.FullName, $lines, $script:Utf8NoBom)
+        Say ("  ~ 注释掉 pcdn 引用：{0}" -f $f.FullName.Substring($Root.Length).TrimStart('\')) Yellow
+        $rcFixed++
+    }
+
+    Head '去除结果'
+    Say ("  删除 {0} 项 / 失败 {1} 项 / 注释 rc 引用 {2} 处" -f $done, $fail, $rcFixed)
+    if (-not $NoBackup -and $done -gt 0) { Say ("  备份：{0}" -f $backup) DarkGray }
+    if ($fail -gt 0) { throw "有 $fail 项没删掉，关掉占用它的程序（资源管理器预览）后重试" }
+}
+
 # ────────────────────────────── 打成 OTA zip ──────────────────────────────
 # 目录里的分区目录（system/vendor/…）先打成 img，再按需转 *.new.dat.br，
 # 最后连同 _ota\META-INF 一起压成 zip（签名由界面/接口在打包完成后追加）
@@ -288,6 +549,8 @@ function Invoke-PackZip {
     param([string]$Root, [string]$Out)
 
     Head '重新打包 zip'
+    Assert-NoPcdn $Root
+    Show-BaselineDiff $Root
     $stage = Join-Path $env:TEMP ('fwkit_zip_' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
@@ -702,6 +965,8 @@ try {
         }
         'unpack' { Invoke-Unpack }
         'pack' { Invoke-Pack }
+        'check' { Invoke-Check -Target $(if ($Root) { $Root } else { $Image }) }
+        'purge' { Invoke-Purge }
         'rules' {
             if (-not $Root -or -not (Test-Path -LiteralPath $Root)) { throw '缺少有效的 -Root（已解包固件目录）' }
             $fr = Read-RuleFile (Join-Path $RulesDir '文件规则.txt')

@@ -1,26 +1,26 @@
 {
   "version": "v0.0.1",
-  "notes": "关于对话框不再显示程序目录与规则目录",
+  "notes": "新增 检查原包（PCDN）/ 一键去除 PCDN / 打包拦截；修复脚本编码",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "ec2aa0ac6ea946bf7b4528e38d9e73eb439b96e63881ea253a0a9fabb37f571c"
+      "sha256": "d314cf59705d64058507e4a3d46fa507f2e0527bb972049796c4a424c57d83bc"
     },
     {
       "path": "fwkit-cli.exe",
       "url": "fwkit-cli.exe",
-      "sha256": "d9201c6529290d2a45199aaa62a4f774f34b57aa1fb5a1bc907b1ea4ff324de3"
+      "sha256": "e1aa6a3242f52804bc6c339057089a3782e2ea0fba1e68fa09e82bd6eb939a2f"
     },
     {
       "path": "fwkitd.exe",
       "url": "fwkitd.exe",
-      "sha256": "367307ac7cb524b87e6a47954c468978d17917daa4b973b380c37f7d4eb8a097"
+      "sha256": "77b45e35639b15416548d9d06dfbd1d5699266f917903ce938b93f3c0c699c88"
     },
     {
       "path": "fwkit.ps1",
       "url": "fwkit.ps1",
-      "sha256": "a2ecd436920441191f822843c75ee2e9e1cc4c177eaf075ebe56047d197e1dfc"
+      "sha256": "b72af1478419db3d1cb64dea802831669bcb94cb1872b2d879116e0840eb9dd0"
     },
     {
       "path": "updater.ps1",
