@@ -211,19 +211,31 @@ fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwk
 
 ## 重新编译
 
-需要 .NET Framework 自带的 csc，不用装 SDK：
+源码里用了 `out var`、`using 声明` 这类 C# 8 语法，必须用 Roslyn 版 csc（.NET Framework 自带的 csc 只支持 C# 5，会编译报错）：
 
 ```powershell
+# 取 Roslyn 编译器（NuGet 包 Microsoft.Net.Compilers.Toolset 里的 csc.exe，解压直接用）
+$csc = "$env:TEMP\roslyn\tasks\net472\csc.exe"
+
 # 图形界面
-& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:winexe /optimize+ `
-  /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:fwkit.exe FwkitGui.cs
+& $csc /langversion:latest /target:winexe /optimize+ /win32icon:fwkit.ico `
+  /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll `
+  /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Security.dll `
+  /out:fwkit.exe FwkitGui.cs DesktopApps.cs FwkitExtras.cs ZipSigner.cs UpdateCore.cs
+
+# 本地接口服务
+& $csc /langversion:latest /target:exe /optimize+ /win32icon:fwkit.ico `
+  /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Security.dll `
+  /out:fwkitd.exe FwkitDaemon.cs ZipSigner.cs UpdateCore.cs
 
 # 命令行版（内嵌 fwkit.ps1）
-& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:exe /optimize+ `
+& $csc /langversion:latest /target:exe /optimize+ /win32icon:fwkit.ico `
   /out:fwkit-cli.exe /resource:fwkit.ps1 fwkit_launcher.cs
 
 # 安装包（内嵌 fwkit.zip）
-& 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe' /target:winexe /optimize+ `
+& $csc /langversion:latest /target:winexe /optimize+ /win32icon:fwkit.ico `
   /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll `
   /r:System.IO.Compression.FileSystem.dll /out:Setup.exe /resource:fwkit.zip,fwkit.zip Setup.cs
 ```
+
+签名证书 `testkey.pfx`（口令 `fwkit`）随机一起装；发布清单用 `tools\make-update.ps1` 重签，私钥 `sign_private_key.xml` 只留本机，别提交。
