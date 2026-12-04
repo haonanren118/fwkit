@@ -1,16 +1,16 @@
 {
   "version": "v0.0.1",
-  "notes": "一键处理增加「清理 PCDN 文件」步骤",
+  "notes": "去掉检查原包按钮，改为解包时自动检查原包与解包目录",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "ebdad78d9a0fb09d2e3f9be0314f254e89961ce3e4a340f1966bc0e6c9bb8cee"
+      "sha256": "03ea5f1066702fc09095f27b1cddfe796b3a0fd75885f429cfe10a92b118483f"
     },
     {
       "path": "fwkit-cli.exe",
       "url": "fwkit-cli.exe",
-      "sha256": "e1aa6a3242f52804bc6c339057089a3782e2ea0fba1e68fa09e82bd6eb939a2f"
+      "sha256": "d4a0f73bfce5319d53fbe20ebddf44035086d1acf6217a8b5efa888ce3dd88ae"
     },
     {
       "path": "fwkitd.exe",
@@ -20,7 +20,7 @@
     {
       "path": "fwkit.ps1",
       "url": "fwkit.ps1",
-      "sha256": "b72af1478419db3d1cb64dea802831669bcb94cb1872b2d879116e0840eb9dd0"
+      "sha256": "f3ae2e6142500a202f0a6a2f90305de8ab323147d2c8c4ef1c6bc7e5fc963555"
     },
     {
       "path": "updater.ps1",

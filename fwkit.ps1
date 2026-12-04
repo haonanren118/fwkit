@@ -159,6 +159,8 @@ function Invoke-Unpack {
 
     $fmt = Get-ImageFormat $Image
     Head "解包 $([System.IO.Path]::GetFileName($Image))（识别为 $fmt）"
+    # 先查原包有没有被塞 PCDN（能列目录就直接看条目，不用等解包完）
+    Invoke-Check -Target $Image
 
     switch ($fmt) {
         'sparse' {
