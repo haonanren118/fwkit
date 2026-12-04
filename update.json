@@ -1,11 +1,11 @@
 {
   "version": "v0.0.1",
-  "notes": "修正脚本编码：fwkit.ps1 加 UTF-8 BOM，兼容 Windows PowerShell 5.1；外部工具 stderr 不再当异常",
+  "notes": "关于对话框不再显示程序目录与规则目录",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "d8fdbfc077d58f469c4edd847688b75cc6c3de4805fe3859f069940b7ea9af78"
+      "sha256": "ec2aa0ac6ea946bf7b4528e38d9e73eb439b96e63881ea253a0a9fabb37f571c"
     },
     {
       "path": "fwkit-cli.exe",
