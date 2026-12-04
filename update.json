@@ -1,6 +1,6 @@
 {
     "version":  "v0.0.1",
-    "notes":  "智能体可改包：/fs/import /fs/patch /fs/move /fs/mkdir；新增 /onekey /prop/tweak /config /desktop /rules /backup /sign，界面功能全部可用接口完成",
+    "notes":  "修晶晨回包：未指定芯片时按目录特征推断（恢复 image.cfg+PARTITION 自动识别）；接口改包与全流程接口",
     "files":  [
                   {
                       "path":  "fwkit.exe",
@@ -15,12 +15,12 @@
                   {
                       "path":  "fwkitd.exe",
                       "url":  "fwkitd.exe",
-                      "sha256":  "606fa8e344e82d4cf038d1460f54642c0f3a254e3c9802334f7b75c5b5c48aaa"
+                      "sha256":  "5d80edfa27b83673bdab502939fd16a18232e28a66bb817c87c5c27229c18e4b"
                   },
                   {
                       "path":  "fwkit.ps1",
                       "url":  "fwkit.ps1",
-                      "sha256":  "8558d8c8200fed800a19cd063cebd8571f96572d3b0c6b896944cf3a777358a6"
+                      "sha256":  "57ee127c67f8c8641e08204ad314a0216fa99b1de51e2c77e3f83a5e95389c08"
                   },
                   {
                       "path":  "updater.ps1",
@@ -45,7 +45,7 @@
                   {
                       "path":  "docs/API.md",
                       "url":  "docs/API.md",
-                      "sha256":  "aecff814f5d97ae6aab214147767029174af242a78b9e54003218485958fd067"
+                      "sha256":  "0cd10369a6644e1ec0b534f68f1b76abe3622760f32b37f9b87aaee91a9e29fa"
                   },
                   {
                       "path":  "docs/openapi.json",

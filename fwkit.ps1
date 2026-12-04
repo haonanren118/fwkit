@@ -258,7 +258,7 @@ function Invoke-Pack {
     if (-not $Chip) {
         # 按目录里的特征自动判断
         if (Test-Path -LiteralPath (Join-Path $Root 'package-file')) { $Chip = 'rk' }
-        elseif (Test-Path -LiteralPath (Join-Path $Root 'image.cfg') -and @(Get-ChildItem -LiteralPath $Root -Filter '*.PARTITION' -File -ErrorAction SilentlyContinue).Count -gt 0) { $Chip = 'aml' }
+        elseif ((Test-Path -LiteralPath (Join-Path $Root 'image.cfg')) -and @(Get-ChildItem -LiteralPath $Root -Filter '*.PARTITION' -File -ErrorAction SilentlyContinue).Count -gt 0) { $Chip = 'aml' }
         elseif (Test-Path -LiteralPath (Join-Path $Root 'image.cfg')) { $Chip = 'aw' }
         elseif (Test-Path -LiteralPath (Join-Path $Root 'aml_sdc_burn.ini')) { $Chip = 'aml' }
         else { $Chip = 'raw' }

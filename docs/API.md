@@ -160,6 +160,7 @@ curl -X POST http://127.0.0.1:8765/onekey -H "Content-Type: application/json" \
 
 返回 `ok`（全部步骤是否都成功）、`steps[]`（每步 `step / ok / log`）、`out`、`sign`、`backupDir`、`imageBackup`。
 开关：`backupImage`、`clean`、`purge`、`rules`、`pack` 都可单独关掉（默认全开）；`out` 不填会自动生成 `<原名>_repacked_<时间>.<扩展名>`。
+`chip` 不填或填 `raw` 时按目录特征自动判断（有 `image.cfg` + `*.PARTITION` 就是晶晨回包），所以晶晨包不必手动指定芯片。
 
 ## 其他与界面一一对应的接口
 
