@@ -125,6 +125,75 @@ curl -X POST http://127.0.0.1:8765/clean -H "Content-Type: application/json" \
 
 两个接口都返回 `ok / exitCode / backupDir / log`。若命中项在分区镜像内部（如 `system.PARTITION`），`purge` 会拒绝执行并说明需要先单独解出分区文件系统，不会去重建分区。
 
+## 改包：往里放文件、改文本、改名、建目录
+
+解包得到 dump 后，智能体可以直接改包，无需手工拷文件。全部以 `root`（dump 目录）为界，路径用相对路径，`..` 越界会被拒；默认先备份到 `root\_backup\<时间戳>\`。
+
+```bash
+# 1. 把本机任意文件放进固件（不经过 base64，适合几十 MB 的 apk / 分区镜像）
+curl -X POST http://127.0.0.1:8765/fs/import -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","path":"system/app/Foo/Foo.apk","source":"D:\\apk\\Foo.apk"}'
+
+# 2. 文本替换（build.prop、init*.rc、config 之类；find 必须命中，返回替换次数）
+curl -X POST http://127.0.0.1:8765/fs/patch -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","path":"system/build.prop","find":"ro.sf.lcd_density=320","replace":"ro.sf.lcd_density=240"}'
+
+# 3. 改名 / 移动
+curl -X POST http://127.0.0.1:8765/fs/move -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","from":"system/priv-app/Old.apk","to":"system/priv-app/New.apk"}'
+
+# 4. 建目录
+curl -X POST http://127.0.0.1:8765/fs/mkdir -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","path":"system/etc/fwkit"}'
+```
+
+`import` 返回 `size`，`patch` 返回 `changed`（0 表示原文没找到、文件未动）。加 `"backup":false` 可跳过备份。写文本、写 base64、删文件仍用 `/fs/write`、`/fs/delete`。改完 dump 再调 `/pack` 出镜像。
+
+## 全流程：一个接口跑完
+
+`/onekey` 等价于界面上的「一键处理」：备份原镜像 → 清理后门 → 去除 PCDN → 规则处理 → 打包，每步都有独立结果。
+
+```bash
+curl -X POST http://127.0.0.1:8765/onekey -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","out":"D:\\fw\\box_new.img","chip":"raw"}'
+```
+
+返回 `ok`（全部步骤是否都成功）、`steps[]`（每步 `step / ok / log`）、`out`、`sign`、`backupDir`、`imageBackup`。
+开关：`backupImage`、`clean`、`purge`、`rules`、`pack` 都可单独关掉（默认全开）；`out` 不填会自动生成 `<原名>_repacked_<时间>.<扩展名>`。
+
+## 其他与界面一一对应的接口
+
+```bash
+# 批量改 build.prop（等价「修改固件」对话框）
+curl -X POST http://127.0.0.1:8765/prop/tweak -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","props":{"ro.product.model":"X1","ro.sf.lcd_density":"240"}}'
+
+# 打包设置（等价「编辑配置」）：chip = raw/rk/aw/aml
+curl -X POST http://127.0.0.1:8765/config/set -H "Content-Type: application/json" \
+  -d '{"chip":"raw","sign":true,"backupImage":true}'
+curl http://127.0.0.1:8765/config/get
+
+# 选择桌面 APP（等价「选择桌面APP」对话框）
+curl -X POST http://127.0.0.1:8765/desktop/list -H "Content-Type: application/json" -d '{"root":"D:\\fw\\box.dump"}'
+curl -X POST http://127.0.0.1:8765/desktop/set -H "Content-Type: application/json" \
+  -d '{"root":"D:\\fw\\box.dump","apk":"dev\\desktop\\Launcher.apk","pkg":"com.x.launcher","cleanOthers":true}'
+
+# 读写规则文件（文件规则 / 服务规则 / pcdn_allow / backdoor_rules）
+curl -X POST http://127.0.0.1:8765/rules/files -H "Content-Type: application/json" -d '{}'
+curl -X POST http://127.0.0.1:8765/rules/get  -H "Content-Type: application/json" -d '{"file":"backdoor_rules"}'
+curl -X POST http://127.0.0.1:8765/rules/set  -H "Content-Type: application/json" \
+  -d '{"file":"backdoor_rules","content":"system/bin/audio\nvendor/bin/wlanmux\n"}'
+
+# 备份原镜像（自动落到镜像同目录 _backup_image\时间戳\）
+curl -X POST http://127.0.0.1:8765/backup -H "Content-Type: application/json" -d '{"image":"D:\\fw\\box.img"}'
+
+# 单独给 zip 整包签名（testkey）
+curl -X POST http://127.0.0.1:8765/sign -H "Content-Type: application/json" -d '{"zip":"D:\\fw\\new.zip"}'
+```
+
+`rules/set` 会先把旧文件存成 `.bak`；`rules/files` 列出四个规则文件的路径与行数，用来确认智能体改的是哪份。
+`desktop/set` 的 `cleanOthers:true` 会把其他桌面（Manifest 里带 `android.intent.category.HOME` 的）连同目录移到 `_backup\<时间戳>\桌面清理\`。
+
 ## 长任务：/jobs
 
 解包、打包、跑规则可能要几分钟，HTTP 会超时，用任务队列：先提交拿 `jobId`，再轮询。

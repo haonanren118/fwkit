@@ -190,9 +190,18 @@ fwkitd.exe                          # 默认 8765
 fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwkit-Token）
 ```
 
-端点：`/health`、`/openapi.json`、`/info`、`/unpack`、`/rules`、`/pack`、`/check`、`/purge`、`/clean`、
-`/fs/list|read|write|delete`、`/apk/list|add|delete`、`/prop/list|get|set`、`/jobs`（长任务提交与轮询）、
+端点：`/health`、`/openapi.json`、`/info`、`/unpack`、`/rules`、`/pack`、`/check`、`/purge`、`/clean`、`/onekey`、
+`/fs/list|read|write|delete|import|move|mkdir|patch`、`/apk/list|add|delete`、`/prop/list|get|set|tweak`、
+`/config/get|set`、`/desktop/list|set`、`/rules/files|get|set`、`/backup`、`/sign`、`/jobs`（长任务提交与轮询）、
 `/update/check|apply`。完整参数和 curl 示例见 `docs\API.md`，机器可读描述见 `docs\openapi.json`。
+
+界面上能做的，接口都能做：`/onekey` 是「一键处理」全流程（备份→清后门→去 PCDN→规则→打包），
+`/prop/tweak` 对应「修改固件」，`/config/*` 对应「编辑配置」，`/desktop/*` 对应「选择桌面APP」，
+`/rules/*` 对应规则文件编辑，`/backup`、`/sign` 对应备份与签名。智能体不必看界面就能走完全流程。
+
+智能体能真的改包：`/fs/import` 把本机任意文件（apk、二进制、分区镜像）直接放进 dump，不经 base64；
+`/fs/patch` 做文本查找替换；`/fs/move` 改名移动；`/fs/mkdir` 建目录；`/fs/delete` 删条目。全部限制在 dump 目录内，
+默认先备份到 `_backup\时间戳\`，改完再 `/pack` 出镜像。
 
 **界面里的入口**：「更多选项▾ → 本地接口（给智能体用）…」。里面能改端口、设令牌（可一键随机）、勾「打开 fwkit 时自动开启」，
 点「开启接口」就起 `fwkitd.exe`，点「复制接入说明」拿到的是一段可以直接粘给智能体的话（含地址、令牌、常用接口与 PowerShell 示例）。
@@ -203,7 +212,10 @@ fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwk
 ```text
 本机已运行 fwkit 的本地接口：http://127.0.0.1:8765/ ，请求头 X-Fwkit-Token: <令牌>
 先 GET /openapi.json 读接口清单。常用：/info 识别、/unpack 解包、/check 查 PCDN 与后门、
-/clean 清后门、/purge 去 PCDN、/rules 按规则处理、/pack 打包；长任务用 /jobs 提交再轮询。
+/clean 清后门、/purge 去 PCDN、/rules 按规则处理、/pack 打包；
+改包用 /fs/import 放文件、/fs/patch 文本替换、/fs/move 改名、/fs/mkdir 建目录、/fs/delete 删条目；
+/onekey 一条命令走完全流程，/prop/tweak 改机型参数，/desktop/set 换桌面，/rules/set 改清理规则；
+长任务用 /jobs 提交再轮询。
 ```
 
 ## 热更新

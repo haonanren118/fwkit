@@ -5,7 +5,7 @@
                   {
                       "path":  "fwkit.exe",
                       "url":  "fwkit.exe",
-                      "sha256":  "06390eed2049e0b18a9dedf92eefed3716d9cf15d7fb6b4ae4f322ed9527e3d8"
+                      "sha256":  "aef7fec18dca9eb199d7900d66632aa71c1483c2cdb2de2f594d8f764701f5b4"
                   },
                   {
                       "path":  "fwkit-cli.exe",
@@ -15,7 +15,7 @@
                   {
                       "path":  "fwkitd.exe",
                       "url":  "fwkitd.exe",
-                      "sha256":  "a4d1a3b950a509f0eb4166ac5709009c714d5270c8e19ee830e86a08436b7473"
+                      "sha256":  "606fa8e344e82d4cf038d1460f54642c0f3a254e3c9802334f7b75c5b5c48aaa"
                   },
                   {
                       "path":  "fwkit.ps1",
@@ -40,17 +40,17 @@
                   {
                       "path":  "README.md",
                       "url":  "README.md",
-                      "sha256":  "8f36594db4ddcb690e55d71e9dbc3a28691d0c400686015fe222cb9b71eef29d"
+                      "sha256":  "480617c4cb8d8272dd7fc3f356973a9247e04b90b99f8f23bea77e7228e7ef51"
                   },
                   {
                       "path":  "docs/API.md",
                       "url":  "docs/API.md",
-                      "sha256":  "1496d405360bfcc89e75e03408c4e2a5192ff54b9630081828ac1d26d9abe856"
+                      "sha256":  "aecff814f5d97ae6aab214147767029174af242a78b9e54003218485958fd067"
                   },
                   {
                       "path":  "docs/openapi.json",
                       "url":  "docs/openapi.json",
-                      "sha256":  "37fad800131669f9388be740f54bc4d45de37913f799ffc95ceff232417ec86a"
+                      "sha256":  "c3a94203bf331f6430e5d8b504eb1af77c8ca6596221d1f674d5b07c10ae2a52"
                   },
                   {
                       "path":  "testkey.pfx",
