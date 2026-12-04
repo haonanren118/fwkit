@@ -1,11 +1,11 @@
 {
     "version":  "v0.0.1",
-    "notes":  "新增后门/伪装投放包清理（clean、POST /clean）；主界面去掉去除PCDN按钮；晶晨旧包识别与分区级检查",
+    "notes":  "新增本地接口入口：更多选项→本地接口（开启/端口/令牌/自动开启/复制接入说明），接口带 check purge clean",
     "files":  [
                   {
                       "path":  "fwkit.exe",
                       "url":  "fwkit.exe",
-                      "sha256":  "95d85c7de2393f0522c7d8debd2a5deed3adcb400aef454ab3c7c7c8e49ca67f"
+                      "sha256":  "06390eed2049e0b18a9dedf92eefed3716d9cf15d7fb6b4ae4f322ed9527e3d8"
                   },
                   {
                       "path":  "fwkit-cli.exe",
@@ -40,7 +40,7 @@
                   {
                       "path":  "README.md",
                       "url":  "README.md",
-                      "sha256":  "dd19f0f710387fef1c0ff31e55942b04e8b67951c5ac13b4b2de1cf62b609b37"
+                      "sha256":  "8f36594db4ddcb690e55d71e9dbc3a28691d0c400686015fe222cb9b71eef29d"
                   },
                   {
                       "path":  "docs/API.md",

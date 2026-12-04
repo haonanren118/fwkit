@@ -190,9 +190,21 @@ fwkitd.exe                          # 默认 8765
 fwkitd.exe --port 8766 --token 口令  # 换端口、加鉴权（请求头 X-Fwkit-Token）
 ```
 
-端点：`/health`、`/openapi.json`、`/info`、`/unpack`、`/rules`、`/pack`、`/fs/list|read|write|delete`、
-`/apk/list|add|delete`、`/prop/list|get|set`、`/jobs`（长任务提交与轮询）、`/update/check|apply`。
-完整参数和 curl 示例见 `docs\API.md`，机器可读描述见 `docs\openapi.json`。
+端点：`/health`、`/openapi.json`、`/info`、`/unpack`、`/rules`、`/pack`、`/check`、`/purge`、`/clean`、
+`/fs/list|read|write|delete`、`/apk/list|add|delete`、`/prop/list|get|set`、`/jobs`（长任务提交与轮询）、
+`/update/check|apply`。完整参数和 curl 示例见 `docs\API.md`，机器可读描述见 `docs\openapi.json`。
+
+**界面里的入口**：「更多选项▾ → 本地接口（给智能体用）…」。里面能改端口、设令牌（可一键随机）、勾「打开 fwkit 时自动开启」，
+点「开启接口」就起 `fwkitd.exe`，点「复制接入说明」拿到的是一段可以直接粘给智能体的话（含地址、令牌、常用接口与 PowerShell 示例）。
+关掉主程序会把接口一起关掉。
+
+给智能体的最小提示词：
+
+```text
+本机已运行 fwkit 的本地接口：http://127.0.0.1:8765/ ，请求头 X-Fwkit-Token: <令牌>
+先 GET /openapi.json 读接口清单。常用：/info 识别、/unpack 解包、/check 查 PCDN 与后门、
+/clean 清后门、/purge 去 PCDN、/rules 按规则处理、/pack 打包；长任务用 /jobs 提交再轮询。
+```
 
 ## 热更新
 
