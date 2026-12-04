@@ -1,11 +1,11 @@
 {
   "version": "v0.0.1",
-  "notes": "新增 检查原包（PCDN）/ 一键去除 PCDN / 打包拦截；修复脚本编码",
+  "notes": "一键处理增加「清理 PCDN 文件」步骤",
   "files": [
     {
       "path": "fwkit.exe",
       "url": "fwkit.exe",
-      "sha256": "d314cf59705d64058507e4a3d46fa507f2e0527bb972049796c4a424c57d83bc"
+      "sha256": "ebdad78d9a0fb09d2e3f9be0314f254e89961ce3e4a340f1966bc0e6c9bb8cee"
     },
     {
       "path": "fwkit-cli.exe",
